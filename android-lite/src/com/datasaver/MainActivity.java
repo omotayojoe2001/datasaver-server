@@ -644,6 +644,7 @@ public class MainActivity extends Activity {
                             findViewById(R.id.bottomNav).setVisibility(View.VISIBLE);
                             refreshProfileUI();
                             fetchWalletBalance();
+                            loadSavingsFromServer();
                             preloadEarnTab();
                             loadReferralStats();
                             String welcome = (rName.isEmpty() || "null".equals(rName)) ? "User" : rName;
@@ -731,6 +732,7 @@ public class MainActivity extends Activity {
                             findViewById(R.id.bottomNav).setVisibility(View.VISIBLE);
                             refreshProfileUI();
                             fetchWalletBalance();
+                            loadSavingsFromServer();
                             preloadEarnTab();
                             loadReferralStats();
                             String regMsg = res.optString("message", "Account created");
@@ -4287,10 +4289,13 @@ public class MainActivity extends Activity {
         // CONSERVATIVE byte estimate: assume each blocked request saves ~5KB on average
         long estimatedSavedBytes = totalBlocked * 5 * 1024; // 5KB per blocked request
         
-        // Show SERVER data on dashboard (from Activity Log)
-        // Use local session data as fallback if server data not available
-        long displaySaved = serverTodaySaved > 0 ? serverTodaySaved : estimatedSavedBytes;
-        long displayBlocked = serverTodayBlocked > 0 ? serverTodayBlocked : totalBlocked;
+        // Combine server today's total (from Neon Postgres) with any unsynced local delta
+        SharedPreferences sp = prefs();
+        long syncedTotal = sp.getLong("synced_ad_requests", 0) + sp.getLong("synced_bg_syncs", 0);
+        long unsyncedBlocked = Math.max(0, totalBlocked - syncedTotal);
+        long unsyncedBytes = unsyncedBlocked * 5L * 1024L;
+        long displaySaved = serverTodaySaved > 0 ? (serverTodaySaved + unsyncedBytes) : estimatedSavedBytes;
+        long displayBlocked = serverTodayBlocked > 0 ? (serverTodayBlocked + unsyncedBlocked) : totalBlocked;
         
         tvUsed.setText(formatBytes(totalAppData)); // Keep showing local app data
         tvSaved.setText(formatBytes(displaySaved)); // Use SERVER data (Today from Activity Log)

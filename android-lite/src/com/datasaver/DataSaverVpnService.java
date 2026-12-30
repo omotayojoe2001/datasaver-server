@@ -643,10 +643,9 @@ public class DataSaverVpnService extends VpnService {
                     }
                     if (!latest.isEmpty()) foregroundPackage = latest;
                 }
-                // Persist savings every ~3 seconds for testing
+                // Batch sync savings to server every ~60 seconds (40 * 1.5s) to minimize DB writes
                 saveCounter++;
-                if (saveCounter >= 2) {  // Every 3 seconds
-                    // Do NOT call persistSavings() here - it resets persisted to current, making next sync = 0!
+                if (saveCounter >= 40) {
                     syncSavingsToServer();
                     saveCounter = 0;
                 }
@@ -873,7 +872,8 @@ public class DataSaverVpnService extends VpnService {
     }
 
     private void stopVpn() {
-        // Persist savings before stopping
+        // Sync any unsynced delta to server and persist locally before stopping
+        syncSavingsToServer();
         persistSavings();
         running = false;
         isVpnRunning = false;
