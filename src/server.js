@@ -442,12 +442,14 @@ app.get('/api/savings/activity/:phone', async (req, res) => {
     const { data: user } = await supabase.from('users').select('id').eq('phone', req.params.phone).single();
     if (!user) return res.status(404).json({ error: 'User not found' });
 
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 1000);
+
     // Fetch activity log - most recent first
     const { data: logs } = await supabase.from('savings_activity_log')
       .select('id, saved_bytes, blocked_requests, saved_naira, created_at')
       .eq('user_id', user.id)
       .order('created_at', { ascending: false })
-      .limit(100);
+      .limit(limit);
 
     res.json({ activity: logs || [] });
   } catch (e) {

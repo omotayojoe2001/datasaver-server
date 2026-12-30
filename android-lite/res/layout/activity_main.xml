@@ -1752,7 +1752,8 @@
                 <!-- Activity Log -->
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="ACTIVITY LOG" android:textSize="12sp" android:textColor="#90A4AE" android:layout_marginTop="16dp" android:layout_marginBottom="8dp" />
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/card_bg" android:padding="12dp">
-                    <TextView android:id="@+id/tvActivityLog" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Loading..." android:textSize="13sp" android:textColor="#333333" android:maxLines="10" android:ellipsize="end" />
+                    <TextView android:id="@+id/tvActivityLog" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Loading..." android:textSize="13sp" android:textColor="#333333" android:lineSpacingExtra="3dp" />
+                    <TextView android:id="@+id/btnSeeAllActivityLog" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="See all activity log" android:textSize="13sp" android:textStyle="bold" android:textColor="#C62828" android:gravity="center" android:paddingTop="10dp" android:paddingBottom="4dp" />
                 </LinearLayout>
 
                 <!-- Logout -->

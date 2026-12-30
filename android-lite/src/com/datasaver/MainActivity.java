@@ -2120,23 +2120,27 @@ public class MainActivity extends Activity {
 
     private void loadActivityLog() {
         TextView tvActivityLog = findViewById(R.id.tvActivityLog);
+        TextView btnSeeAll = findViewById(R.id.btnSeeAllActivityLog);
         if (tvActivityLog == null) return;
-        
+        if (btnSeeAll != null) {
+            btnSeeAll.setOnClickListener(v -> showAllActivityLogDialog());
+        }
+
         String phone = prefs().getString("phone", "");
         android.util.Log.i("DataSaver", "Loading activity log for phone: '" + phone + "'");
         if (phone.isEmpty()) {
             tvActivityLog.setText("Login to see activity");
             return;
         }
-        
+
         tvActivityLog.setText("Loading...");
-        
+
         new Thread(() -> {
             try {
-                java.net.URL url = new java.net.URL(SERVER_URL + "/api/savings/activity/" + phone);
+                java.net.URL url = new java.net.URL(SERVER_URL + "/api/savings/activity/" + phone + "?limit=20");
                 java.net.HttpURLConnection conn = (java.net.HttpURLConnection) url.openConnection();
-                conn.setConnectTimeout(10000);
-                conn.setReadTimeout(10000);
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(15000);
                 if (conn.getResponseCode() == 200) {
                     java.io.BufferedReader reader = new java.io.BufferedReader(
                         new java.io.InputStreamReader(conn.getInputStream()));
@@ -2145,7 +2149,7 @@ public class MainActivity extends Activity {
                     reader.close();
                     org.json.JSONObject res = new org.json.JSONObject(sb.toString());
                     org.json.JSONArray activity = res.optJSONArray("activity");
-                    
+
                     StringBuilder logText = new StringBuilder();
                     if (activity != null && activity.length() > 0) {
                         for (int i = 0; i < Math.min(activity.length(), 20); i++) {
@@ -2155,16 +2159,75 @@ public class MainActivity extends Activity {
                             long saved = log.optLong("saved_bytes", 0);
                             long blocked = log.optLong("blocked_requests", 0);
                             double naira = log.optDouble("saved_naira", 0);
-                            logText.append(time).append(" - ").append(formatBytes(saved)).append(" saved (").append(formatBytes(blocked * 5 * 1024)).append("), ₦").append(String.format("%.2f", naira)).append("\n");
+                            logText.append(time).append(" - ")
+                                .append(blocked).append(" blocked (")
+                                .append(formatBytes(saved)).append("), \u20a6")
+                                .append(String.format("%.2f", naira)).append("\n");
                         }
                     } else {
                         logText.append("No activity yet. Turn on DataSaver to start logging.");
                     }
-                    final String displayText = logText.toString();
+                    final String displayText = logText.toString().trim();
                     handler.post(() -> tvActivityLog.setText(displayText));
                 }
             } catch (Exception e) {
                 handler.post(() -> tvActivityLog.setText("Error loading activity: " + e.getMessage()));
+            }
+        }).start();
+    }
+
+    private void showAllActivityLogDialog() {
+        String phone = prefs().getString("phone", "");
+        if (phone.isEmpty()) return;
+        Toast.makeText(this, "Loading full activity log...", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                java.net.URL url = new java.net.URL(SERVER_URL + "/api/savings/activity/" + phone + "?limit=1000");
+                java.net.HttpURLConnection conn = (java.net.HttpURLConnection) url.openConnection();
+                conn.setConnectTimeout(20000);
+                conn.setReadTimeout(20000);
+                java.io.BufferedReader reader = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(conn.getInputStream()));
+                StringBuilder sb = new StringBuilder(); String line;
+                while ((line = reader.readLine()) != null) sb.append(line);
+                reader.close();
+                org.json.JSONObject res = new org.json.JSONObject(sb.toString());
+                org.json.JSONArray activity = res.optJSONArray("activity");
+                StringBuilder fullText = new StringBuilder();
+                if (activity != null && activity.length() > 0) {
+                    for (int i = 0; i < activity.length(); i++) {
+                        org.json.JSONObject log = activity.getJSONObject(i);
+                        String time = log.optString("created_at", "");
+                        if (time.length() > 16) time = time.substring(0, 16).replace("T", " ");
+                        long saved = log.optLong("saved_bytes", 0);
+                        long blocked = log.optLong("blocked_requests", 0);
+                        double naira = log.optDouble("saved_naira", 0);
+                        fullText.append(i + 1).append(". ").append(time).append(" - ")
+                            .append(blocked).append(" blocked (")
+                            .append(formatBytes(saved)).append("), \u20a6")
+                            .append(String.format("%.2f", naira)).append("\n");
+                    }
+                } else {
+                    fullText.append("No activity logged yet.");
+                }
+                final String text = fullText.toString().trim();
+                handler.post(() -> {
+                    ScrollView sv = new ScrollView(this);
+                    TextView tv = new TextView(this);
+                    tv.setText(text);
+                    tv.setTextSize(13);
+                    tv.setTextColor(0xFF333333);
+                    tv.setPadding(dp(20), dp(14), dp(20), dp(14));
+                    tv.setLineSpacing(dp(3), 1f);
+                    sv.addView(tv);
+                    new AlertDialog.Builder(this)
+                        .setTitle("All Activity Log")
+                        .setView(sv)
+                        .setPositiveButton("Close", null)
+                        .show();
+                });
+            } catch (Exception e) {
+                handler.post(() -> Toast.makeText(this, "Failed to load activity log", Toast.LENGTH_SHORT).show());
             }
         }).start();
     }
