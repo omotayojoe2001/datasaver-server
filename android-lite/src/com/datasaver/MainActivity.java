@@ -92,6 +92,7 @@ public class MainActivity extends Activity {
     private TextView tvWalletBalance, tvSavedValue;
     private boolean showAllApps = false;
     private String usageFilter = "today";
+    private String appSortMode = "blocked"; // "blocked" (Most Blocked) or "data" (Most Data Used)
 
     // Tips
     private int currentTipIndex = 0;
@@ -265,6 +266,13 @@ public class MainActivity extends Activity {
         filterToday.setOnClickListener(v -> applyFilter("today", filterToday, filterWeek, filterMonth));
         filterWeek.setOnClickListener(v -> applyFilter("week", filterToday, filterWeek, filterMonth));
         filterMonth.setOnClickListener(v -> applyFilter("month", filterToday, filterWeek, filterMonth));
+
+        TextView sortMostBlocked = findViewById(R.id.sortMostBlocked);
+        TextView sortMostData = findViewById(R.id.sortMostData);
+        if (sortMostBlocked != null && sortMostData != null) {
+            sortMostBlocked.setOnClickListener(v -> applyAppSort("blocked", sortMostBlocked, sortMostData));
+            sortMostData.setOnClickListener(v -> applyAppSort("data", sortMostBlocked, sortMostData));
+        }
 
         restoreSavedStats();
         nairaPerMB = prefs().getFloat("naira_per_mb", 1.0f);
@@ -4199,6 +4207,18 @@ public class MainActivity extends Activity {
         handler.postDelayed(() -> pollUI(), 2000);
     }
 
+    private void applyAppSort(String mode, TextView sortBlocked, TextView sortData) {
+        appSortMode = mode;
+        boolean isBlocked = "blocked".equals(mode);
+        sortBlocked.setBackground(isBlocked ? getResources().getDrawable(R.drawable.btn_rounded) : null);
+        sortBlocked.setTextColor(isBlocked ? 0xFFFFFFFF : 0xFF90A4AE);
+        sortBlocked.setTypeface(null, isBlocked ? Typeface.BOLD : Typeface.NORMAL);
+        sortData.setBackground(!isBlocked ? getResources().getDrawable(R.drawable.btn_rounded) : null);
+        sortData.setTextColor(!isBlocked ? 0xFFFFFFFF : 0xFF90A4AE);
+        sortData.setTypeface(null, !isBlocked ? Typeface.BOLD : Typeface.NORMAL);
+        updateAppCards();
+    }
+
     private void applyFilter(String filter, TextView today, TextView week, TextView month) {
         usageFilter = filter;
         today.setBackground(getResources().getDrawable("today".equals(filter) ? R.drawable.pill_active : R.drawable.pill_bg));
@@ -4402,6 +4422,11 @@ public class MainActivity extends Activity {
         ArrayList<Map.Entry<String, long[]>> sorted = new ArrayList<>(usage.entrySet());
         Collections.sort(sorted, new Comparator<Map.Entry<String, long[]>>() {
             public int compare(Map.Entry<String, long[]> a, Map.Entry<String, long[]> b) {
+                if ("blocked".equals(appSortMode)) {
+                    long ba = getBlockedCountForApp(a.getKey());
+                    long bb = getBlockedCountForApp(b.getKey());
+                    if (bb != ba) return Long.compare(bb, ba);
+                }
                 return Long.compare(b.getValue()[0] + b.getValue()[1], a.getValue()[0] + a.getValue()[1]);
             }
         });
