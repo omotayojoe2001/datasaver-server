@@ -751,15 +751,17 @@ public class MainActivity extends Activity {
         // Paystack WebView setup
         paystackWebView.getSettings().setJavaScriptEnabled(true);
         paystackWebView.getSettings().setDomStorageEnabled(true);
+        paystackWebView.getSettings().setJavaScriptCanOpenWindowsAutomatically(true);
         paystackWebView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                if (url.contains("/api/wallet/callback")) {
-                    paystackOverlay.setVisibility(View.GONE);
-                    fetchWalletBalance();
-                    verifyPendingPayment();
-                    Toast.makeText(MainActivity.this, "Payment processing...", Toast.LENGTH_SHORT).show();
-                    return true;
+                return handlePaystackUrl(view, url);
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
+                if (Build.VERSION.SDK_INT >= 21 && request != null && request.getUrl() != null) {
+                    return handlePaystackUrl(view, request.getUrl().toString());
                 }
                 return false;
             }
@@ -769,6 +771,48 @@ public class MainActivity extends Activity {
             fetchWalletBalance();
             verifyPendingPayment();
         });
+    }
+
+    private boolean handlePaystackUrl(WebView view, String url) {
+        if (url == null) return false;
+        if (url.contains("/api/wallet/callback")) {
+            paystackOverlay.setVisibility(View.GONE);
+            fetchWalletBalance();
+            verifyPendingPayment();
+            Toast.makeText(MainActivity.this, "Payment processing...", Toast.LENGTH_SHORT).show();
+            return true;
+        }
+        if (!url.startsWith("http://") && !url.startsWith("https://")) {
+            try {
+                if (url.startsWith("intent://")) {
+                    Intent intent = Intent.parseUri(url, Intent.URI_INTENT_SCHEME);
+                    if (intent != null) {
+                        if (intent.resolveActivity(getPackageManager()) != null) {
+                            startActivity(intent);
+                            return true;
+                        }
+                        String fallbackUrl = intent.getStringExtra("browser_fallback_url");
+                        if (fallbackUrl != null && !fallbackUrl.isEmpty()) {
+                            view.loadUrl(fallbackUrl);
+                            return true;
+                        }
+                        String pkg = intent.getPackage();
+                        if (pkg != null && !pkg.isEmpty()) {
+                            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + pkg)));
+                            return true;
+                        }
+                    }
+                } else {
+                    Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                    startActivity(intent);
+                    return true;
+                }
+            } catch (Exception e) {
+                Toast.makeText(MainActivity.this, "Please install the OPay app or use bank transfer/card.", Toast.LENGTH_LONG).show();
+            }
+            return true;
+        }
+        return false;
     }
 
     private void switchAuthTab(boolean signup, TextView tabLogin, TextView tabSignup) {
