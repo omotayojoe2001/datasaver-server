@@ -1258,9 +1258,11 @@ app.get('/admin/api/dashboard', adminAuth, async (req, res) => {
     const revenueWeek = successTxns.filter(t => t.created_at >= weekAgo).reduce((sum, t) => sum + (parseFloat(t.amount) || 0), 0);
     const revenueTotal = successTxns.reduce((sum, t) => sum + (parseFloat(t.amount) || 0), 0);
     
-    // Wallet deposits
-    const { data: walletTxns } = await supabase.from('wallet_transactions').select('amount, type').eq('type', 'credit') || { data: [] };
-    const depositsTotal = walletTxns?.reduce((sum, t) => sum + (parseFloat(t.amount) || 0), 0) || 0;
+    // Wallet deposits (only count successful/completed credits, never failed/pending)
+    const { data: walletTxns } = await supabase.from('wallet_transactions').select('amount, type, status').eq('type', 'credit') || { data: [] };
+    const depositsTotal = (walletTxns || [])
+      .filter(t => !t.status || t.status === 'success' || t.status === 'completed')
+      .reduce((sum, t) => sum + (parseFloat(t.amount) || 0), 0);
     
     // Profit = deposits - spent
     const profit = depositsTotal - revenueTotal;

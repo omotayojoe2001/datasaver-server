@@ -6,3 +6,7 @@ node_modules/
 server/server.log
 .env
 server/.env
+.neon
+.env.local
+android-lite/tools/
+android-lite/release.keystore

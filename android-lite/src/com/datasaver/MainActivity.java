@@ -612,7 +612,7 @@ public class MainActivity extends Activity {
                     if (identity.contains("@")) body.put("email", identity);
                     else body.put("phone", identity);
                     body.put("pin", pin);
-                    body.put("device_id", getDeviceId());
+                    body.put("device_id", getAppDeviceId());
                     OutputStream os = conn.getOutputStream();
                     os.write(body.toString().getBytes());
                     os.close();
@@ -1005,7 +1005,7 @@ public class MainActivity extends Activity {
         if (isDataMode) fetchAndLoadPlans();
     }
 
-    private String getDeviceId() {
+    private String getAppDeviceId() {
         SharedPreferences dev = getSharedPreferences("datasaver_device", MODE_PRIVATE);
         String saved = dev.getString("device_id", "");
         if (!saved.isEmpty()) return saved;
@@ -3879,6 +3879,24 @@ public class MainActivity extends Activity {
             if (!hasUsagePermission()) {
                 tvAppUsageEmpty.setText("Tap here to grant permission for app usage breakdown (optional)");
             }
+            // Prominent VPN disclosure required by Google Play VpnService policy
+            if (!prefs().getBoolean("vpn_disclosure_accepted", false)) {
+                showAppDialog(
+                    "How DataSaver VPN Works",
+                    "Acorn Datasaver uses Android's local VPN service to inspect DNS requests on your device and block ads and unwanted background traffic.\n\n"
+                        + "Your browsing content is never logged, stored, or sold.",
+                    "Continue",
+                    () -> {
+                        prefs().edit().putBoolean("vpn_disclosure_accepted", true).apply();
+                        Intent vpnIntent = android.net.VpnService.prepare(this);
+                        if (vpnIntent != null) startActivityForResult(vpnIntent, VPN_REQUEST_CODE);
+                        else startServices();
+                    },
+                    "Cancel",
+                    null
+                );
+                return;
+            }
             // Request VPN permission
             Intent vpnIntent = android.net.VpnService.prepare(this);
             if (vpnIntent != null) {
@@ -3931,16 +3949,7 @@ public class MainActivity extends Activity {
     }
 
     private void requestBatteryOptimizationExemption() {
-        if (Build.VERSION.SDK_INT >= 23) {
-            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
-            if (!pm.isIgnoringBatteryOptimizations(getPackageName())) {
-                try {
-                    Intent bIntent = new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
-                    bIntent.setData(Uri.parse("package:" + getPackageName()));
-                    startActivity(bIntent);
-                } catch (Exception e) {}
-            }
-        }
+        // Kept as a no-op to avoid Play Store restricted REQUEST_IGNORE_BATTERY_OPTIMIZATIONS policy flags
     }
 
     @Override
@@ -4536,14 +4545,14 @@ public class MainActivity extends Activity {
 
     private long getBlockedCountForApp(String appName) {
         if (appName == null || DataSaverVpnService.perAppBlockedCount.isEmpty()) return 0;
-        long count = 0;
+        java.util.Set<String> matchedKeys = new java.util.HashSet<>();
         if (DataSaverVpnService.perAppBlockedCount.containsKey(appName)) {
-            count += DataSaverVpnService.perAppBlockedCount.get(appName).get();
+            matchedKeys.add(appName);
         }
         // Check priority apps mapping (display name -> package name)
         for (String[] p : DataSaverService.PRIORITY_APPS) {
             if (p[1].equalsIgnoreCase(appName) && DataSaverVpnService.perAppBlockedCount.containsKey(p[0])) {
-                count += DataSaverVpnService.perAppBlockedCount.get(p[0]).get();
+                matchedKeys.add(p[0]);
             }
         }
         // Lazy-populate installed app label -> package cache
@@ -4558,7 +4567,12 @@ public class MainActivity extends Activity {
         }
         String pkg = appNameToPackage.get(appName.toLowerCase());
         if (pkg != null && DataSaverVpnService.perAppBlockedCount.containsKey(pkg)) {
-            count += DataSaverVpnService.perAppBlockedCount.get(pkg).get();
+            matchedKeys.add(pkg);
+        }
+        long count = 0;
+        for (String key : matchedKeys) {
+            java.util.concurrent.atomic.AtomicLong val = DataSaverVpnService.perAppBlockedCount.get(key);
+            if (val != null) count += val.get();
         }
         return count;
     }
