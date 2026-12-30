@@ -5,9 +5,22 @@ if (!connectionString) {
   throw new Error('DATABASE_URL environment variable is required for Neon Postgres');
 }
 
+function normalizeRow(row) {
+  if (!row || typeof row !== 'object') return row;
+  const out = {};
+  for (const [k, v] of Object.entries(row)) {
+    out[k] = v instanceof Date ? v.toISOString() : v;
+  }
+  return out;
+}
+
 const sqlClient = neon(connectionString, { fullResults: true });
 const pool = {
-  query: (text, params = []) => sqlClient.query(text, params),
+  query: async (text, params = []) => {
+    const res = await sqlClient.query(text, params);
+    if (res && Array.isArray(res.rows)) res.rows = res.rows.map(normalizeRow);
+    return res;
+  },
 };
 
 function quoteIdent(name) {
