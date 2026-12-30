@@ -3910,8 +3910,24 @@ public class MainActivity extends Activity {
         polling = true;
         handler.postDelayed(() -> pollUI(), 1000);
         handler.postDelayed(() -> updateUI(), 500);
+        // Show helpful Protected Apps guide when VPN starts connecting
+        handler.postDelayed(() -> showProtectedAppsGuideDialog(), 700);
         // Request battery optimization exemption AFTER services start, non-blocking
         handler.postDelayed(() -> requestBatteryOptimizationExemption(), 3000);
+    }
+
+    private void showProtectedAppsGuideDialog() {
+        if (isFinishing()) return;
+        showAppDialog(
+            "Keep Your Favorite Apps Working",
+            "DataSaver is now ON and blocking ads to save your data.\n\n"
+                + "If any app (like YouTube Music, streaming, or banking apps) stops loading or acts slow, "
+                + "tap \"Open Protected Apps\" below and tick that app so DataSaver leaves it untouched.",
+            "Open Protected Apps",
+            () -> showProtectedAppsPage(),
+            "Got It",
+            null
+        );
     }
 
     private void requestBatteryOptimizationExemption() {
