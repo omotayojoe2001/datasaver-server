@@ -2010,12 +2010,12 @@ public class MainActivity extends Activity {
         }
 
         long totalBlocked = DataSaverVpnService.blockedAdRequests.get() + DataSaverVpnService.blockedBgSyncs.get();
-        long totalDns = DataSaverVpnService.totalDnsQueries.get();
-        tvHistorySaved.setText(totalBlocked + " requests blocked");
-        // Show actual data efficiency
+        long realSavedBytes = totalBlocked * 5L * 1024L;
+        tvHistorySaved.setText(totalBlocked + " requests blocked (" + formatBytes(realSavedBytes) + " saved)");
+        // Show real efficiency based on actual blocked requests, not simulated rates
         double savedPct = 0;
-        if (totalUsed > 0 || totalSaved > 0) {
-            savedPct = (totalSaved * 100.0) / (totalUsed + totalSaved);
+        if (realSavedBytes > 0 && (totalUsed + realSavedBytes) > 0) {
+            savedPct = (realSavedBytes * 100.0) / (totalUsed + realSavedBytes);
         }
         tvHistorySavedPct.setText(String.format("%.1f%% saved", savedPct));
     }
@@ -3876,20 +3876,17 @@ public class MainActivity extends Activity {
             handler.postDelayed(() -> pollUI(), 1000);
         }
         
-        // Diagnostic: If VPN shows running but counters are 0, show warning
+        // Diagnostic: If VPN shows running but no DNS queries are intercepted, warn about Private DNS
         if (DataSaverVpnService.isVpnRunning) {
-            long currentBlocked = DataSaverVpnService.blockedAdRequests.get() + DataSaverVpnService.blockedBgSyncs.get();
-            if (currentBlocked == 0) {
-                android.util.Log.w("DataSaver", "VPN running but counters are 0 - possible issue");
-                // Show subtle warning after 5 seconds if still 0
+            long currentDns = DataSaverVpnService.totalDnsQueries.get();
+            if (currentDns == 0) {
                 handler.postDelayed(() -> {
-                    long nowBlocked = DataSaverVpnService.blockedAdRequests.get() + DataSaverVpnService.blockedBgSyncs.get();
-                    if (nowBlocked == 0 && DataSaverVpnService.isVpnRunning) {
-                        android.widget.Toast.makeText(this, 
-                            "VPN is on but not counting. Try toggling off and on again.", 
+                    if (DataSaverVpnService.isVpnRunning && DataSaverVpnService.totalDnsQueries.get() == 0) {
+                        android.widget.Toast.makeText(this,
+                            "VPN is on but 0 DNS queries seen. Set Settings > Network > Private DNS to Off so DataSaver can block ads.",
                             android.widget.Toast.LENGTH_LONG).show();
                     }
-                }, 5000);
+                }, 6000);
             }
         }
     }

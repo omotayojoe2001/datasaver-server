@@ -193,9 +193,14 @@ public class DataSaverVpnService extends VpnService {
             Builder builder = new Builder();
             builder.setSession("DataSaver");
             builder.addAddress("10.0.0.2", 32);
-
             builder.addDnsServer("10.0.0.1");
             builder.addRoute("10.0.0.1", 32); // Only DNS virtual IP - internet works normally
+            // Also capture IPv6 DNS so carrier/Wi-Fi IPv6 DNS doesn't bypass the tunnel
+            try {
+                builder.addAddress("fd00:1::2", 128);
+                builder.addDnsServer("fd00:1::1");
+                builder.addRoute("fd00:1::1", 128);
+            } catch (Exception ignored) {}
 
 
 
