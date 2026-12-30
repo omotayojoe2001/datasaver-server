@@ -2022,12 +2022,7 @@ public class MainActivity extends Activity {
         long totalBlocked = DataSaverVpnService.blockedAdRequests.get() + DataSaverVpnService.blockedBgSyncs.get();
         long realSavedBytes = totalBlocked * 5L * 1024L;
         tvHistorySaved.setText(totalBlocked + " requests blocked (" + formatBytes(realSavedBytes) + " saved)");
-        // Show real efficiency based on actual blocked requests, not simulated rates
-        double savedPct = 0;
-        if (realSavedBytes > 0 && (totalUsed + realSavedBytes) > 0) {
-            savedPct = (realSavedBytes * 100.0) / (totalUsed + realSavedBytes);
-        }
-        tvHistorySavedPct.setText(String.format("%.1f%% saved", savedPct));
+        tvHistorySavedPct.setText(formatNaira(bytesToNaira(realSavedBytes)) + " saved");
     }
 
     private void addUsageCard(String appName, String amount, long total, long saved) {
@@ -2147,11 +2142,13 @@ public class MainActivity extends Activity {
 
         new Thread(() -> {
             try {
-                java.net.URL url = new java.net.URL(SERVER_URL + "/api/savings/activity/" + phone + "?limit=20");
+                String encodedPhone = java.net.URLEncoder.encode(phone, "UTF-8");
+                java.net.URL url = new java.net.URL(SERVER_URL + "/api/savings/activity/" + encodedPhone + "?limit=20");
                 java.net.HttpURLConnection conn = (java.net.HttpURLConnection) url.openConnection();
-                conn.setConnectTimeout(15000);
-                conn.setReadTimeout(15000);
-                if (conn.getResponseCode() == 200) {
+                conn.setConnectTimeout(45000);
+                conn.setReadTimeout(45000);
+                int code = conn.getResponseCode();
+                if (code == 200) {
                     java.io.BufferedReader reader = new java.io.BufferedReader(
                         new java.io.InputStreamReader(conn.getInputStream()));
                     StringBuilder sb = new StringBuilder(); String line;
@@ -2179,9 +2176,11 @@ public class MainActivity extends Activity {
                     }
                     final String displayText = logText.toString().trim();
                     handler.post(() -> tvActivityLog.setText(displayText));
+                } else {
+                    handler.post(() -> tvActivityLog.setText("Unable to load activity right now (HTTP " + code + "). Tap Profile again to retry."));
                 }
             } catch (Exception e) {
-                handler.post(() -> tvActivityLog.setText("Error loading activity: " + e.getMessage()));
+                handler.post(() -> tvActivityLog.setText("Connection slow or offline. Tap Profile again to retry."));
             }
         }).start();
     }

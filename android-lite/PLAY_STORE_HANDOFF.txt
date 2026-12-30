@@ -22,8 +22,7 @@ ACORN DATASAVER — GOOGLE PLAY STORE RELEASE & SUBMISSION HANDOFF GUIDE
 - Version Name: 1.2.0
 - Min SDK: 21 (Android 5.0)
 - Target SDK: 34 (Android 14 — meets Play Store 2025/2026 targetSdk requirement)
-- Backend API Base URL: https://datasaver-server.onrender.com
-- Privacy Policy URL: https://datasaver-server.onrender.com/privacy
+- Privacy Policy URL: Use your own website's /privacy page (or fallback: https://datasaver-server.onrender.com/privacy)
 
 3. WHAT WAS ALREADY MADE PLAY-STORE COMPLIANT IN CODE
 ------------------------------------------------------
@@ -102,7 +101,7 @@ Prepare these in Play Console before submitting for review:
 - Full Description (up to 4,000 chars) explaining ad blocking, Protected Apps,
   usage tracking, wallet/airtime/data, and referral rewards.
 - Support Email & Privacy Policy URL:
-  https://datasaver-server.onrender.com/privacy
+  Use your official website privacy URL (or https://datasaver-server.onrender.com/privacy)
 
 6. HOW TO REBUILD .AAB IN FUTURE
 --------------------------------
