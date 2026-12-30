@@ -3876,18 +3876,9 @@ public class MainActivity extends Activity {
             handler.postDelayed(() -> pollUI(), 1000);
         }
         
-        // Diagnostic: If VPN shows running but no DNS queries are intercepted, warn about Private DNS
-        if (DataSaverVpnService.isVpnRunning) {
-            long currentDns = DataSaverVpnService.totalDnsQueries.get();
-            if (currentDns == 0) {
-                handler.postDelayed(() -> {
-                    if (DataSaverVpnService.isVpnRunning && DataSaverVpnService.totalDnsQueries.get() == 0) {
-                        android.widget.Toast.makeText(this,
-                            "VPN is on but 0 DNS queries seen. Set Settings > Network > Private DNS to Off so DataSaver can block ads.",
-                            android.widget.Toast.LENGTH_LONG).show();
-                    }
-                }, 6000);
-            }
+        // Keep quiet for end users; log only if no DNS queries are seen yet
+        if (DataSaverVpnService.isVpnRunning && DataSaverVpnService.totalDnsQueries.get() == 0) {
+            android.util.Log.d("DataSaver", "VPN running, waiting for DNS queries");
         }
     }
 

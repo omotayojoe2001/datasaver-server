@@ -388,6 +388,15 @@ public class DataSaverVpnService extends VpnService {
                 int headerLength = (packetData[0] & 0xF) * 4;
                 int protocol = packetData[9] & 0xFF;
 
+                // Drop DNS-over-TLS (TCP port 853) so Android "Automatic" Private DNS falls back to UDP 53
+                if (protocol == 6 && length >= headerLength + 4) {
+                    int tcpDestPort = ((packetData[headerLength + 2] & 0xFF) << 8)
+                        | (packetData[headerLength + 3] & 0xFF);
+                    if (tcpDestPort == 853) {
+                        continue;
+                    }
+                }
+
                 if (protocol == 17 && length > headerLength + 8) {
                     int destPort = ((packetData[headerLength + 2] & 0xFF) << 8)
                         | (packetData[headerLength + 3] & 0xFF);
