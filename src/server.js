@@ -2463,6 +2463,51 @@ app.post('/admin/api/settings', adminAuth, async (req, res) => {
   }
 });
 
+// ============================================
+// DATA SAVING TIPS API
+// ============================================
+app.get('/api/tips', async (req, res) => {
+  try {
+    const { data, error } = await supabase.from('data_tips').select('id, tip').eq('active', true).order('id', { ascending: true });
+    if (error) return res.status(500).json({ error: error.message });
+    res.json({ tips: data || [] });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.get('/admin/api/tips', adminAuth, async (req, res) => {
+  try {
+    const { data, error } = await supabase.from('data_tips').select('*').order('id', { ascending: false });
+    if (error) return res.status(500).json({ error: error.message });
+    res.json(data || []);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.post('/admin/api/tips', adminAuth, async (req, res) => {
+  try {
+    const tip = (req.body && req.body.tip ? String(req.body.tip) : '').trim();
+    if (!tip) return res.status(400).json({ error: 'tip is required' });
+    const { data, error } = await supabase.from('data_tips').insert({ tip, active: true }).select('*').single();
+    if (error) return res.status(500).json({ error: error.message });
+    res.json({ success: true, tip: data });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.delete('/admin/api/tips/:id', adminAuth, async (req, res) => {
+  try {
+    const { error } = await supabase.from('data_tips').delete().eq('id', req.params.id);
+    if (error) return res.status(500).json({ error: error.message });
+    res.json({ success: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`DataSaver server running on port ${PORT}`);
   console.log(`API: http://localhost:${PORT}/api/plans`);

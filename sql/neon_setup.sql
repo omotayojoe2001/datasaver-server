@@ -210,7 +210,15 @@ CREATE TABLE IF NOT EXISTS acorn_hub_ds_analytics_events (
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- 14. SEED DATA PLANS
+-- 14. DATA TIPS TABLE
+CREATE TABLE IF NOT EXISTS data_tips (
+  id SERIAL PRIMARY KEY,
+  tip TEXT NOT NULL,
+  active BOOLEAN DEFAULT TRUE,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- 15. SEED DATA PLANS
 INSERT INTO data_plans (data_id, network, plan_type, amount, size, validity) VALUES
   -- 9MOBILE
   (221, '9MOBILE', 'CORPORATE GIFTING', 150.0, '500.0 MB', '30 days'),

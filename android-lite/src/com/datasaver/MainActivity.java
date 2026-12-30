@@ -341,28 +341,67 @@ public class MainActivity extends Activity {
 
     // ==================== TIPS ====================
 
+    private final ArrayList<String> dynamicTips = new ArrayList<>();
+
     private void initTips() {
+        for (String t : DATA_TIPS) dynamicTips.add(t);
         TextView tvTip = findViewById(R.id.tvTip);
         TextView btnNextTip = findViewById(R.id.btnNextTip);
         if (tvTip == null || btnNextTip == null) return;
         updateTipStyle(tvTip);
         btnNextTip.setOnClickListener(v -> {
-            currentTipIndex = (currentTipIndex + 1) % DATA_TIPS.length;
+            if (dynamicTips.isEmpty()) return;
+            currentTipIndex = (currentTipIndex + 1) % dynamicTips.size();
             updateTipStyle(tvTip);
         });
+        // Fetch admin-managed tips from server
+        new Thread(() -> {
+            try {
+                URL url = new URL(SERVER_URL + "/api/tips");
+                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(15000);
+                BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream()));
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = reader.readLine()) != null) sb.append(line);
+                reader.close();
+                JSONObject res = new JSONObject(sb.toString());
+                JSONArray arr = res.optJSONArray("tips");
+                if (arr != null && arr.length() > 0) {
+                    ArrayList<String> fetched = new ArrayList<>();
+                    for (int i = 0; i < arr.length(); i++) {
+                        String t = arr.getJSONObject(i).optString("tip", "").trim();
+                        if (!t.isEmpty()) fetched.add(t);
+                    }
+                    if (!fetched.isEmpty()) {
+                        handler.post(() -> {
+                            dynamicTips.clear();
+                            dynamicTips.addAll(fetched);
+                            currentTipIndex = 0;
+                            updateTipStyle(tvTip);
+                        });
+                    }
+                }
+            } catch (Exception ignored) {}
+        }).start();
         // Auto-rotate every 8 seconds
         handler.postDelayed(new Runnable() {
             @Override
             public void run() {
-                currentTipIndex = (currentTipIndex + 1) % DATA_TIPS.length;
-                updateTipStyle(tvTip);
+                if (!dynamicTips.isEmpty()) {
+                    currentTipIndex = (currentTipIndex + 1) % dynamicTips.size();
+                    updateTipStyle(tvTip);
+                }
                 handler.postDelayed(this, 8000);
             }
         }, 8000);
     }
 
     private void updateTipStyle(TextView tvTip) {
-        tvTip.setText(DATA_TIPS[currentTipIndex]);
+        if (dynamicTips.isEmpty()) return;
+        if (currentTipIndex >= dynamicTips.size()) currentTipIndex = 0;
+        tvTip.setText(dynamicTips.get(currentTipIndex));
         tvTip.setTextColor(0xFF333333);
         LinearLayout tipContainer = (LinearLayout) tvTip.getParent();
         if (tipContainer != null) {
@@ -525,11 +564,14 @@ public class MainActivity extends Activity {
         }
         if (phone.isEmpty()) {
             loginOverlay.setVisibility(View.VISIBLE);
+            loginOverlay.bringToFront();
+            findViewById(R.id.bottomNav).setVisibility(View.GONE);
             // New users see signup first
             switchAuthTab(true, (TextView) findViewById(R.id.tabLogin), (TextView) findViewById(R.id.tabSignup));
+        } else {
+            loginOverlay.setVisibility(View.GONE);
+            findViewById(R.id.bottomNav).setVisibility(View.VISIBLE);
         }
-
-            loginOverlay.setVisibility(View.VISIBLE);
 
 
         TextView tabLogin = findViewById(R.id.tabLogin);
@@ -2938,8 +2980,15 @@ public class MainActivity extends Activity {
 
         TextView[] navItems = {navHome, navAirtime, navData, navTransactions, navEarn, navProfile};
         for (int i = 0; i < navItems.length; i++) {
-            navItems[i].setTextColor(i == tab ? 0xFFC62828 : 0xFF90A4AE);
+            int color = (i == tab) ? 0xFFC62828 : 0xFF90A4AE;
+            navItems[i].setTextColor(color);
             navItems[i].setTypeface(null, i == tab ? Typeface.BOLD : Typeface.NORMAL);
+            Drawable[] drawables = navItems[i].getCompoundDrawables();
+            if (drawables[1] != null) {
+                Drawable d = drawables[1].mutate();
+                d.setColorFilter(color, android.graphics.PorterDuff.Mode.SRC_IN);
+                navItems[i].setCompoundDrawables(drawables[0], d, drawables[2], drawables[3]);
+            }
         }
         if (tab == 1) {
             String savedPhone = prefs().getString("phone", "");
