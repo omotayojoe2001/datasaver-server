@@ -287,6 +287,24 @@ app.post('/api/user/update', async (req, res) => {
   }
 });
 
+// POST /api/user/delete  { phone, pin }
+app.post('/api/user/delete', async (req, res) => {
+  const { phone, pin } = req.body;
+  if (!phone || !pin) return res.status(400).json({ error: 'phone and pin required' });
+  try {
+    const { data: user, error: findErr } = await supabase.from('users').select('id, pin').eq('phone', phone).single();
+    if (findErr || !user) return res.status(404).json({ error: 'User not found' });
+    if (String(user.pin || '') !== String(pin)) {
+      return res.status(401).json({ error: 'Incorrect PIN' });
+    }
+    const { error: delErr } = await supabase.from('users').delete().eq('id', user.id);
+    if (delErr) return res.status(500).json({ error: delErr.message });
+    res.json({ success: true, message: 'Account deleted permanently' });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // POST /api/savings/sync  { phone, saved_bytes, blocked_requests, ad_bytes, bg_bytes }
 // Records each sync to activity log for permanent record
 app.post('/api/savings/sync', async (req, res) => {

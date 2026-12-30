@@ -2113,6 +2113,8 @@ public class MainActivity extends Activity {
         findViewById(R.id.rowDailyAlerts).setOnClickListener(v -> togglePref("daily_alerts", tvDailyAlerts));
         findViewById(R.id.rowPrivacy).setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://datasaver-server.onrender.com/privacy"))));
         findViewById(R.id.btnLogout).setOnClickListener(v -> logout());
+        View btnDel = findViewById(R.id.btnDeleteAccount);
+        if (btnDel != null) btnDel.setOnClickListener(v -> showDeleteAccountDialog());
 
         // VPN Bypass List (Split Tunneling)
         View rowBypass = findViewById(R.id.rowBypassApps);
@@ -2611,6 +2613,93 @@ public class MainActivity extends Activity {
                 }
                 prefs().edit().putString("password", newPw).apply();
                 Toast.makeText(this, "Password changed", Toast.LENGTH_SHORT).show();
+            })
+            .setNegativeButton("Cancel", null)
+            .show();
+    }
+
+    private void showDeleteAccountDialog() {
+        String phone = prefs().getString("phone", "");
+        if (phone.isEmpty()) {
+            Toast.makeText(this, "Not logged in", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(dp(20), dp(16), dp(20), dp(8));
+
+        TextView msg = new TextView(this);
+        msg.setText("This will permanently delete your Acorn Datasaver account, savings history, and wallet records. Enter your 4-digit PIN to confirm.");
+        msg.setTextSize(13);
+        msg.setTextColor(0xFF555555);
+        msg.setPadding(0, 0, 0, dp(12));
+        layout.addView(msg);
+
+        EditText etPin = new EditText(this);
+        etPin.setHint("Enter your 4-digit PIN");
+        etPin.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        etPin.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4)});
+        layout.addView(etPin);
+
+        new AlertDialog.Builder(this)
+            .setTitle("Delete Account")
+            .setView(layout)
+            .setPositiveButton("Delete Permanently", (d, w) -> {
+                String pin = etPin.getText().toString().trim();
+                if (pin.length() < 4) {
+                    Toast.makeText(this, "Enter your 4-digit PIN", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                Toast.makeText(this, "Deleting account...", Toast.LENGTH_SHORT).show();
+                new Thread(() -> {
+                    try {
+                        URL url = new URL(SERVER_URL + "/api/user/delete");
+                        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                        conn.setRequestMethod("POST");
+                        conn.setRequestProperty("Content-Type", "application/json");
+                        conn.setConnectTimeout(45000);
+                        conn.setReadTimeout(45000);
+                        conn.setDoOutput(true);
+                        JSONObject body = new JSONObject();
+                        body.put("phone", phone);
+                        body.put("pin", pin);
+                        OutputStream os = conn.getOutputStream();
+                        os.write(body.toString().getBytes());
+                        os.close();
+                        int code = conn.getResponseCode();
+                        BufferedReader reader = new BufferedReader(new InputStreamReader(
+                            code >= 400 ? conn.getErrorStream() : conn.getInputStream()));
+                        StringBuilder sb = new StringBuilder(); String line;
+                        while ((line = reader.readLine()) != null) sb.append(line);
+                        reader.close();
+                        JSONObject res = new JSONObject(sb.toString());
+                        handler.post(() -> {
+                            if (code < 400 && res.optBoolean("success")) {
+                                prefs().edit().clear().apply();
+                                getSharedPreferences("datasaver_device", MODE_PRIVATE).edit().clear().apply();
+                                if (DataSaverService.isRunning) {
+                                    Intent i = new Intent(this, DataSaverService.class);
+                                    i.setAction(DataSaverService.ACTION_STOP);
+                                    startService(i);
+                                }
+                                if (DataSaverVpnService.isVpnRunning) {
+                                    Intent vi = new Intent(this, DataSaverVpnService.class);
+                                    vi.setAction("STOP");
+                                    startService(vi);
+                                }
+                                polling = false;
+                                loginOverlay.setVisibility(View.VISIBLE);
+                                loginOverlay.bringToFront();
+                                findViewById(R.id.bottomNav).setVisibility(View.GONE);
+                                Toast.makeText(this, "Account deleted permanently.", Toast.LENGTH_LONG).show();
+                            } else {
+                                Toast.makeText(this, res.optString("error", "Could not delete account"), Toast.LENGTH_LONG).show();
+                            }
+                        });
+                    } catch (Exception e) {
+                        handler.post(() -> Toast.makeText(this, "Connection failed. Please try again.", Toast.LENGTH_LONG).show());
+                    }
+                }).start();
             })
             .setNegativeButton("Cancel", null)
             .show();

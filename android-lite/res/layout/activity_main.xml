@@ -1797,6 +1797,17 @@
                     android:textStyle="bold"
                     android:textColor="#1565C0"
                     android:background="@drawable/btn_outline_rounded"
+                    android:layout_marginBottom="12dp" />
+
+                <Button
+                    android:id="@+id/btnDeleteAccount"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:text="DELETE ACCOUNT"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    android:textColor="#C62828"
+                    android:background="@drawable/btn_outline_rounded"
                     android:layout_marginBottom="24dp" />
             </LinearLayout>
         </LinearLayout>
