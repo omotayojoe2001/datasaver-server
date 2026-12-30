@@ -15,6 +15,8 @@ import android.net.VpnService;
 import android.os.Build;
 import android.os.ParcelFileDescriptor;
 import android.os.PowerManager;
+import android.os.Looper;
+import android.widget.Toast;
 import android.util.Log;
 
 import java.io.BufferedReader;
@@ -57,6 +59,9 @@ public class DataSaverVpnService extends VpnService {
     public static volatile String latestNotifBody = "";
     public static volatile long lastNotifId = 0;
     public static volatile boolean hasNewNotif = false;
+    
+    // Handler for UI updates
+    private android.os.Handler handler = new android.os.Handler(Looper.getMainLooper());
 
     public static final Deque<String> liveLog = new ArrayDeque<>();
     public static final Object logLock = new Object();
@@ -96,6 +101,7 @@ public class DataSaverVpnService extends VpnService {
 
     // Daily reset tracking
     private static volatile String currentSavingsDate = "";
+    private final java.util.concurrent.atomic.AtomicBoolean syncInFlight = new java.util.concurrent.atomic.AtomicBoolean(false);
 
     private ParcelFileDescriptor vpnInterface;
     private volatile boolean running = false;
@@ -111,9 +117,11 @@ public class DataSaverVpnService extends VpnService {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && "STOP".equals(intent.getAction())) {
+            getSharedPreferences("datasaver", MODE_PRIVATE).edit().putBoolean("vpn_should_run", false).apply();
             stopVpn();
             return START_NOT_STICKY;
         }
+        getSharedPreferences("datasaver", MODE_PRIVATE).edit().putBoolean("vpn_should_run", true).apply();
         startVpn();
         return START_STICKY;
     }
@@ -127,41 +135,59 @@ public class DataSaverVpnService extends VpnService {
         enforceImageQualityByPlan();
         buildSystemWhitelist();
         
-        // Restore persisted counters from previous session
+        // Restore persisted counters from previous session (cumulative - never reset on start!)
         restoreSavings();
         
-        // Check if we need to reset for a new day
+        // DO NOT reset on day change - we keep cumulative across sessions
+        // Day change is handled by midnight checkpoint (sync to server + reset for new day)
         String today = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
-        if (!today.equals(currentSavingsDate) && !currentSavingsDate.isEmpty()) {
-            // New day - reset counters but keep the persisted data structure
-            blockedAdRequests.set(0);
-            blockedBgSyncs.set(0);
-            totalDnsQueries.set(0);
-            totalPacketsProcessed.set(0);
-            perAppBlockedCount.clear();
-        }
         currentSavingsDate = today;
-        checkDailyReset();
         createNotificationChannel();
         startForeground(NOTIF_ID, buildNotification());
         
-        // Save counters periodically - start a background thread
+        // Save counters periodically - start a background thread with midnight checkpoint
         new Thread(() -> {
+            String lastMidnightCheck = "";
             while (running) {
                 try { Thread.sleep(10000); } catch (Exception e) {}
-                if (running) saveCounters();
+                if (!running) break;
+                
+                // Check for midnight - if day changed, sync to server then reset for new day
+                String currentDate = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
+                if (!currentDate.equals(lastMidnightCheck) && !lastMidnightCheck.isEmpty()) {
+                    // Day changed! Sync remaining delta to server before resetting daily session counters
+                    Log.i(TAG, "Midnight checkpoint: syncing to server before day reset");
+                    syncSavingsToServer();
+
+                    blockedAdRequests.set(0);
+                    blockedBgSyncs.set(0);
+                    totalDnsQueries.set(0);
+                    totalPacketsProcessed.set(0);
+                    perAppBlockedCount.clear();
+                    currentSavingsDate = currentDate;
+                    getSharedPreferences("datasaver", MODE_PRIVATE).edit()
+                        .putLong("real_ad_requests", 0)
+                        .putLong("real_bg_syncs", 0)
+                        .putLong("real_total_dns", 0)
+                        .putLong("real_total_packets", 0)
+                        .putLong("synced_ad_requests", 0)
+                        .putLong("synced_bg_syncs", 0)
+                        .putLong("synced_total_dns", 0)
+                        .putString("savings_date", currentDate)
+                        .apply();
+                }
+                lastMidnightCheck = currentDate;
+                
+                // Normal periodic save
+                saveCounters();
             }
         }, "CounterSaver").start();
         
         // Load ad block list in background — don't block VPN startup on slow phones
         new Thread(this::loadAdBlockList, "AdBlockLoader").start();
 
-        // Wake lock
-        try {
-            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "datasaver:vpn");
-            wakeLock.acquire(24 * 60 * 60 * 1000L);
-        } catch (Exception e) {}
+        // Wake lock — renewed by watchdog if it expires after 24h
+        ensureWakeLock();
 
         try {
             Builder builder = new Builder();
@@ -211,7 +237,9 @@ public class DataSaverVpnService extends VpnService {
 
             vpnInterface = builder.establish();
             if (vpnInterface == null) {
-                Log.e(TAG, "VPN establish returned null");
+                Log.e(TAG, "VPN establish returned null - permission may have been revoked");
+                // Log error - UI will detect VPN running but not counting
+                Log.e(TAG, "VPN FAILED: Please grant VPN permission in Settings");
                 stopSelf();
                 return;
             }
@@ -250,6 +278,27 @@ public class DataSaverVpnService extends VpnService {
         systemWhitelist.add("fcm.googleapis.com"); // Firebase Cloud Messaging
         systemWhitelist.add("accounts.google.com");
         systemWhitelist.add("oauth2.googleapis.com");
+        systemWhitelist.add("google.com");        // never block Google Search
+        systemWhitelist.add("www.google.com");    // never block Google Search
+        // Never block social media and messaging apps
+        systemWhitelist.add("twitter.com");
+        systemWhitelist.add("x.com");
+        systemWhitelist.add("mobile.twitter.com");
+        systemWhitelist.add("whatsapp.com");
+        systemWhitelist.add("wa.me");
+        systemWhitelist.add("facebook.com");
+        systemWhitelist.add("messenger.com");
+        systemWhitelist.add("instagram.com");
+        systemWhitelist.add("tiktok.com");
+        systemWhitelist.add("youtube.com");
+        systemWhitelist.add("youtu.be");
+        systemWhitelist.add("chatgpt.com");
+        systemWhitelist.add("openai.com");
+        systemWhitelist.add("bybit.com");
+        systemWhitelist.add("binance.com");
+        systemWhitelist.add("crypto.com");
+        systemWhitelist.add("netflix.com");
+        systemWhitelist.add("spotify.com");
     }
 
     /**
@@ -319,6 +368,7 @@ public class DataSaverVpnService extends VpnService {
 
         DatagramSocket dnsSocket = createDnsSocket();
         int dnsSocketErrors = 0;
+        int consecutiveErrors = 0;
 
         while (running) {
             try {
@@ -579,12 +629,17 @@ public class DataSaverVpnService extends VpnService {
                     }
                     if (!latest.isEmpty()) foregroundPackage = latest;
                 }
-                // Persist savings every ~30 seconds
+                // Persist savings every ~3 seconds for testing
                 saveCounter++;
-                if (saveCounter >= 20) {
-                    persistSavings();
+                if (saveCounter >= 2) {  // Every 3 seconds
+                    // Do NOT call persistSavings() here - it resets persisted to current, making next sync = 0!
                     syncSavingsToServer();
                     saveCounter = 0;
+                }
+                // Update notification every loop
+                if (saveCounter % 2 == 0) {
+                    android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                    nm.notify(NOTIF_ID, buildNotification());
                 }
                 Thread.sleep(1500);
             } catch (Exception e) {
@@ -593,36 +648,72 @@ public class DataSaverVpnService extends VpnService {
         }
     }
 
-    /** Sync savings to server so user can see total savings in their account */
+    /** Sync unsynced delta savings to server without losing counts on local persist */
     private void syncSavingsToServer() {
         try {
-            SharedPreferences sp = getSharedPreferences("datasaver", MODE_PRIVATE);
+            final SharedPreferences sp = getSharedPreferences("datasaver", MODE_PRIVATE);
             String phone = sp.getString("phone", "");
             if (phone.isEmpty()) return;
-            long totalBlocked = blockedAdRequests.get() + blockedBgSyncs.get();
-            long totalDns = totalDnsQueries.get();
-            // Calculate saved bytes: 5KB per blocked request (conservative estimate)
+
+            long syncedAdRequests = sp.getLong("synced_ad_requests", 0);
+            long syncedBgSyncs = sp.getLong("synced_bg_syncs", 0);
+            long syncedDns = sp.getLong("synced_total_dns", 0);
+
+            long currentAdRequests = blockedAdRequests.get();
+            long currentBgSyncs = blockedBgSyncs.get();
+            long currentDns = totalDnsQueries.get();
+
+            // Guard against cursor ahead of in-memory counter after reset
+            if (currentAdRequests < syncedAdRequests) syncedAdRequests = 0;
+            if (currentBgSyncs < syncedBgSyncs) syncedBgSyncs = 0;
+            if (currentDns < syncedDns) syncedDns = 0;
+
+            long deltaAdRequests = Math.max(0, currentAdRequests - syncedAdRequests);
+            long deltaBgSyncs = Math.max(0, currentBgSyncs - syncedBgSyncs);
+            long deltaDns = Math.max(0, currentDns - syncedDns);
+
+            long totalBlocked = deltaAdRequests + deltaBgSyncs;
+            if (totalBlocked <= 0) return; // Never spam server with 0-byte syncs
+
+            if (!syncInFlight.compareAndSet(false, true)) return;
+
             long savedBytes = totalBlocked * 5 * 1024;
-            // Fire and forget — send all data
+            Log.i(TAG, "SYNC: phone=" + phone + " delta=" + deltaAdRequests + "/" + deltaBgSyncs + " savedBytes=" + savedBytes);
+
             new Thread(() -> {
                 try {
                     java.net.URL url = new java.net.URL("https://datasaver-server.onrender.com/api/savings/sync");
                     java.net.HttpURLConnection conn = (java.net.HttpURLConnection) url.openConnection();
                     conn.setRequestMethod("POST");
                     conn.setRequestProperty("Content-Type", "application/json");
-                    conn.setConnectTimeout(10000);
-                    conn.setReadTimeout(10000);
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(15000);
                     conn.setDoOutput(true);
                     String body = "{\"phone\":\"" + phone + "\""
                         + ",\"blocked_requests\":" + totalBlocked
                         + ",\"saved_bytes\":" + savedBytes
-                        + ",\"total_dns\":" + totalDns + "}";
+                        + ",\"total_dns\":" + deltaDns + "}";
                     conn.getOutputStream().write(body.getBytes());
                     conn.getOutputStream().close();
-                    conn.getResponseCode();
-                } catch (Exception e) {}
+                    int code = conn.getResponseCode();
+                    Log.i(TAG, "SYNC RESPONSE: " + code + " body=" + body);
+                    if (code == 200) {
+                        sp.edit()
+                            .putLong("synced_ad_requests", currentAdRequests)
+                            .putLong("synced_bg_syncs", currentBgSyncs)
+                            .putLong("synced_total_dns", currentDns)
+                            .apply();
+                    }
+                } catch (Exception e) {
+                    Log.e(TAG, "SYNC ERROR: " + e.getMessage());
+                } finally {
+                    syncInFlight.set(false);
+                }
             }).start();
-        } catch (Exception e) {}
+        } catch (Exception e) {
+            syncInFlight.set(false);
+            Log.e(TAG, "SYNC ERROR outer: " + e.getMessage());
+        }
     }
 
     private void loadAdBlockList() {
@@ -667,11 +758,24 @@ public class DataSaverVpnService extends VpnService {
         } catch (Exception e) {}
     }
 
+    private void ensureWakeLock() {
+        try {
+            if (wakeLock == null) {
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "datasaver:vpn");
+            }
+            if (!wakeLock.isHeld()) {
+                wakeLock.acquire(24 * 60 * 60 * 1000L);
+            }
+        } catch (Exception e) {}
+    }
+
     private void watchdog() {
         while (running) {
             try {
                 Thread.sleep(15000); // check every 15s
                 if (!running) break;
+                ensureWakeLock();
                 // If VPN interface is still valid but packets stopped, log it
                 if (vpnInterface != null && totalPacketsProcessed.get() == 0) {
                     Log.w(TAG, "Watchdog: no packets processed yet - VPN may be idle");
@@ -781,7 +885,7 @@ public class DataSaverVpnService extends VpnService {
                 .putLong("real_bg_syncs", blockedBgSyncs.get())
                 .putLong("real_total_dns", totalDnsQueries.get())
                 .putLong("real_total_packets", totalPacketsProcessed.get())
-                .putString("savings_date", currentSavingsDate)
+                .putString("savings_date", currentSavingsDate) // Use current tracking date, not today's date
                 .apply();
         } catch (Exception e) {
             Log.w(TAG, "Failed to persist savings: " + e.getMessage());
@@ -807,10 +911,15 @@ public class DataSaverVpnService extends VpnService {
             .format(new java.util.Date());
         if (!today.equals(currentSavingsDate) && !currentSavingsDate.isEmpty()) {
             Log.i(TAG, "Daily reset: " + currentSavingsDate + " -> " + today);
+            // Sync remaining before reset
+            syncSavingsToServer();
+            // Reset counters for new day - but DON'T reset persisted!
+            // Persisted keeps cumulative total so next sync calculates correctly
             blockedAdRequests.set(0);
             blockedBgSyncs.set(0);
             totalDnsQueries.set(0);
             perAppBlockedCount.clear();
+            // DO NOT reset persisted - it tracks cumulative for delta calculation
         }
         currentSavingsDate = today;
     }
@@ -1017,10 +1126,15 @@ public class DataSaverVpnService extends VpnService {
         PendingIntent stopPending = PendingIntent.getService(this, 0, stopIntent, PendingIntent.FLAG_IMMUTABLE);
         Intent openIntent = new Intent(this, MainActivity.class);
         PendingIntent openPending = PendingIntent.getActivity(this, 0, openIntent, PendingIntent.FLAG_IMMUTABLE);
-
+        
+        long ads = blockedAdRequests.get();
+        long bg = blockedBgSyncs.get();
+        long total = ads + bg;
+        String status = total + " blocked | " + (total * 5) + " KB saved";
+        
         return new Notification.Builder(this, CHANNEL_ID)
             .setContentTitle("DataSaver Active")
-            .setContentText("Blocking ads & background data")
+            .setContentText(status)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setContentIntent(openPending)
             .addAction(new Notification.Action.Builder(null, "Stop", stopPending).build())

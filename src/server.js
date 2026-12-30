@@ -1,10 +1,12 @@
-require('dotenv').config(); // Load environment variables
+require('dotenv').config({ path: '.env.local' }); // Load Neon local env variables
+require('dotenv').config(); // Load fallback .env variables
 const express = require('express');
 const sharp = require('sharp');
 const compression = require('compression');
 const axios = require('axios');
 const cors = require('cors');
-const { createClient } = require('@supabase/supabase-js');
+const db = require('./db');
+const neonServices = require('./neonServices');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -15,11 +17,9 @@ app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 
 // ============================================
-// SUPABASE
+// NEON POSTGRES (replaces Supabase client)
 // ============================================
-const SUPABASE_URL = process.env.SUPABASE_URL;
-const SUPABASE_KEY = process.env.SUPABASE_KEY;
-const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+const supabase = db;
 
 // ============================================
 // FIREBASE ADMIN (for push notifications)
@@ -105,8 +105,9 @@ app.get('/api/subscription-plans', async (req, res) => {
       }
     }
     
-    // Return subscription plans with prices from database
+    // Return subscription plans + Naira rate from database
     res.json({
+      naira_per_mb: parseFloat(settingsObj.naira_per_mb) || 1,
       premium: {
         price: parseInt(settingsObj.premium_price) || 500,
         duration: parseInt(settingsObj.premium_duration) || 7
@@ -302,9 +303,11 @@ app.post('/api/savings/sync', async (req, res) => {
 
     const incomingSaved = saved_bytes || 0;
     const incomingBlocked = blocked_requests || 0;
-    
-    // Calculate Naira: ₦1 per MB
-    const savedNaira = (incomingSaved / (1024 * 1024));
+
+    // Fetch dynamic Naira per MB rate from app_settings (default: ₦1/MB)
+    const { data: rateRow } = await supabase.from('app_settings').select('value').eq('key', 'naira_per_mb').single();
+    const nairaPerMb = parseFloat(rateRow?.value) || 1;
+    const savedNaira = (incomingSaved / (1024 * 1024)) * nairaPerMb;
     
     // Record to ACTIVITY LOG - this is the permanent record
     const { data: logData, error: logError } = await supabase.from('savings_activity_log').insert({
@@ -319,6 +322,12 @@ app.post('/api/savings/sync', async (req, res) => {
       console.log('SAVINGS SYNC ERROR: Activity log insert failed', logError);
     } else {
       console.log('SAVINGS SYNC SUCCESS: Activity log recorded', { phone, saved_bytes: incomingSaved, blocked: incomingBlocked });
+      neonServices.publishRealtimeEvent(`savings:${phone}`, 'sync', {
+        phone,
+        saved_bytes: incomingSaved,
+        blocked_requests: incomingBlocked,
+        saved_naira: savedNaira,
+      }).catch(() => {});
     }
     
     // Also save to daily history for backward compatibility
@@ -354,74 +363,72 @@ app.post('/api/savings/sync', async (req, res) => {
   }
 });
 
-// GET /api/savings/:phone  — get savings history FROM ACTIVITY LOG
+// GET /api/savings/:phone  — get savings history FROM ACTIVITY LOG (aggregated in SQL, WAT timezone)
 app.get('/api/savings/:phone', async (req, res) => {
   try {
     // Get user ID
     const { data: user } = await supabase.from('users').select('id').eq('phone', req.params.phone).single();
     if (!user) return res.status(404).json({ error: 'User not found' });
 
-    // Fetch ALL activity log entries
-    const { data: logs } = await supabase.from('savings_activity_log')
-      .select('saved_bytes, blocked_requests, created_at')
-      .eq('user_id', user.id)
-      .order('created_at', { ascending: false });
+    const { data: rateRow } = await supabase.from('app_settings').select('value').eq('key', 'naira_per_mb').single();
+    const nairaPerMb = parseFloat(rateRow?.value) || 1;
 
-    const now = new Date();
-    const todayStr = now.toISOString().split('T')[0];
-    const weekAgo = new Date(now - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-    const monthAgo = new Date(now - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+    const totalsRes = await db.query(
+      `SELECT
+         COALESCE(SUM(saved_bytes), 0)::bigint AS total_saved,
+         COALESCE(SUM(blocked_requests), 0)::bigint AS total_blocked,
+         COALESCE(SUM(saved_bytes) FILTER (WHERE (created_at AT TIME ZONE 'Africa/Lagos')::date >= (NOW() AT TIME ZONE 'Africa/Lagos')::date), 0)::bigint AS today_saved,
+         COALESCE(SUM(blocked_requests) FILTER (WHERE (created_at AT TIME ZONE 'Africa/Lagos')::date >= (NOW() AT TIME ZONE 'Africa/Lagos')::date), 0)::bigint AS today_blocked,
+         COALESCE(SUM(saved_bytes) FILTER (WHERE (created_at AT TIME ZONE 'Africa/Lagos')::date >= ((NOW() AT TIME ZONE 'Africa/Lagos')::date - 7)), 0)::bigint AS week_saved,
+         COALESCE(SUM(blocked_requests) FILTER (WHERE (created_at AT TIME ZONE 'Africa/Lagos')::date >= ((NOW() AT TIME ZONE 'Africa/Lagos')::date - 7)), 0)::bigint AS week_blocked,
+         COALESCE(SUM(saved_bytes) FILTER (WHERE (created_at AT TIME ZONE 'Africa/Lagos')::date >= ((NOW() AT TIME ZONE 'Africa/Lagos')::date - 30)), 0)::bigint AS month_saved,
+         COALESCE(SUM(blocked_requests) FILTER (WHERE (created_at AT TIME ZONE 'Africa/Lagos')::date >= ((NOW() AT TIME ZONE 'Africa/Lagos')::date - 30)), 0)::bigint AS month_blocked
+       FROM savings_activity_log
+       WHERE user_id = $1`,
+      [user.id]
+    );
+    const t = totalsRes.rows[0] || {};
+    const totalSaved = Number(t.total_saved || 0);
+    const totalBlocked = Number(t.total_blocked || 0);
+    const todaySaved = Number(t.today_saved || 0);
+    const todayBlocked = Number(t.today_blocked || 0);
+    const weekSaved = Number(t.week_saved || 0);
+    const weekBlocked = Number(t.week_blocked || 0);
+    const monthSaved = Number(t.month_saved || 0);
+    const monthBlocked = Number(t.month_blocked || 0);
 
-    // Calculate totals from activity log
-    let totalSaved = 0, totalBlocked = 0;
-    let weekSaved = 0, weekBlocked = 0;
-    let monthSaved = 0, monthBlocked = 0;
-    let todaySaved = 0, todayBlocked = 0;
-    
-    // Group by date for daily breakdown
-    const dailyMap = {};
-    
-    if (logs) {
-      for (const log of logs) {
-        const saved = log.saved_bytes || 0;
-        const blocked = log.blocked_requests || 0;
-        const time = log.created_at || "";
-        const date = time.split('T')[0];
-        
-        totalSaved += saved;
-        totalBlocked += blocked;
-        
-        if (date >= todayStr) { todaySaved += saved; todayBlocked += blocked; }
-        if (date >= weekAgo) { weekSaved += saved; weekBlocked += blocked; }
-        if (date >= monthAgo) { monthSaved += saved; monthBlocked += blocked; }
-        
-        // Group by date
-        if (!dailyMap[date]) dailyMap[date] = { saved_bytes: 0, blocked_requests: 0 };
-        dailyMap[date].saved_bytes += saved;
-        dailyMap[date].blocked_requests += blocked;
-      }
-    }
-    
-    // Convert to array sorted by date descending
-    const history = Object.keys(dailyMap).sort((a, b) => b.localeCompare(a)).slice(0, 30).map(date => ({
-      date: date,
-      saved_bytes: dailyMap[date].saved_bytes,
-      blocked_requests: dailyMap[date].blocked_requests,
-      saved_naira: Math.round((dailyMap[date].saved_bytes / (1024 * 1024)) * 100) / 100
-    }));
+    const dailyRes = await db.query(
+      `SELECT
+         TO_CHAR((created_at AT TIME ZONE 'Africa/Lagos')::date, 'YYYY-MM-DD') AS date,
+         COALESCE(SUM(saved_bytes), 0)::bigint AS saved_bytes,
+         COALESCE(SUM(blocked_requests), 0)::bigint AS blocked_requests
+       FROM savings_activity_log
+       WHERE user_id = $1
+       GROUP BY 1
+       ORDER BY 1 DESC
+       LIMIT 30`,
+      [user.id]
+    );
 
-    const totalSavedNaira = (totalSaved / (1024 * 1024));
-    const todaySavedNaira = (todaySaved / (1024 * 1024));
-    const weekSavedNaira = (weekSaved / (1024 * 1024));
-    const monthSavedNaira = (monthSaved / (1024 * 1024));
+    const toNaira = (bytes) => Math.round(((bytes / (1024 * 1024)) * nairaPerMb) * 100) / 100;
+    const history = dailyRes.rows.map((r) => {
+      const sb = Number(r.saved_bytes || 0);
+      return {
+        date: r.date,
+        saved_bytes: sb,
+        blocked_requests: Number(r.blocked_requests || 0),
+        saved_naira: toNaira(sb),
+      };
+    });
 
     res.json({
+      naira_per_mb: nairaPerMb,
       total_saved: totalSaved,
       total_blocked: totalBlocked,
-      total_saved_naira: Math.round(totalSavedNaira * 100) / 100,
-      today: { saved: todaySaved, blocked: todayBlocked, saved_naira: Math.round(todaySavedNaira * 100) / 100 },
-      week: { saved: weekSaved, blocked: weekBlocked, saved_naira: Math.round(weekSavedNaira * 100) / 100 },
-      month: { saved: monthSaved, blocked: monthBlocked, saved_naira: Math.round(monthSavedNaira * 100) / 100 },
+      total_saved_naira: toNaira(totalSaved),
+      today: { saved: todaySaved, blocked: todayBlocked, saved_naira: toNaira(todaySaved) },
+      week: { saved: weekSaved, blocked: weekBlocked, saved_naira: toNaira(weekSaved) },
+      month: { saved: monthSaved, blocked: monthBlocked, saved_naira: toNaira(monthSaved) },
       history
     });
   } catch (e) {
@@ -1844,7 +1851,9 @@ app.use(compression({ level: 9 }));
 app.get('/health', (req, res) => {
   res.json({
     status: 'ok',
-    build: '2026-07-27-landing-analytics',
+    database: 'neon-postgres',
+    neon_branch: neonServices.NEON_BRANCH || 'unknown',
+    build: '2026-12-30-neon',
     saved: {
       original: totalOriginal,
       compressed: totalCompressed,
@@ -1853,6 +1862,57 @@ app.get('/health', (req, res) => {
         ? ((1 - totalCompressed / totalOriginal) * 100).toFixed(1) : 0
     }
   });
+});
+
+app.get('/api/auth/neon-config', (req, res) => {
+  res.json(neonServices.getNeonAuthConfig());
+});
+
+app.post('/api/auth/verify', async (req, res) => {
+  try {
+    const authHeader = req.headers.authorization || '';
+    const token = (req.body && req.body.token) || authHeader.replace(/^Bearer\s+/i, '').trim();
+    const payload = await neonServices.verifyNeonAuthToken(token);
+    res.json({ valid: true, payload });
+  } catch (e) {
+    res.status(401).json({ valid: false, error: e.message });
+  }
+});
+
+app.get('/api/neon/status', async (req, res) => {
+  const result = {
+    branch: neonServices.NEON_BRANCH,
+    branch_id: neonServices.NEON_BRANCH_ID,
+    postgres: { ok: false },
+    auth: { ok: false },
+    functions: { ok: false },
+    realtime: { ok: false },
+  };
+  try {
+    const dbRes = await db.query('SELECT NOW() AS now, current_database() AS db');
+    result.postgres = { ok: true, db: dbRes.rows[0].db, now: dbRes.rows[0].now };
+  } catch (e) {
+    result.postgres = { ok: false, error: e.message };
+  }
+  try {
+    const keys = await neonServices.fetchJwks(true);
+    result.auth = { ok: Array.isArray(keys) && keys.length > 0, jwks_keys: keys.length, base_url: neonServices.getNeonAuthConfig().baseUrl };
+  } catch (e) {
+    result.auth = { ok: false, error: e.message };
+  }
+  try {
+    const fnRes = await neonServices.invokeNeonFunction('hello');
+    result.functions = fnRes;
+  } catch (e) {
+    result.functions = { ok: false, error: e.message };
+  }
+  try {
+    const rtRes = await neonServices.publishRealtimeEvent('health-check', 'ping', { ts: Date.now() });
+    result.realtime = rtRes;
+  } catch (e) {
+    result.realtime = { ok: false, error: e.message };
+  }
+  res.json(result);
 });
 
 app.get('/stats', (req, res) => {
@@ -2372,16 +2432,17 @@ app.get('/admin/api/settings', adminAuth, async (req, res) => {
 
 app.post('/admin/api/settings', adminAuth, async (req, res) => {
   try {
-    const { premium_price, premium_duration, professional_price, professional_duration, enterprise_price, enterprise_duration, admin_password } = req.body;
+    const { premium_price, premium_duration, professional_price, professional_duration, enterprise_price, enterprise_duration, naira_per_mb, admin_password } = req.body;
     
     // Save each setting to app_settings table
     const settings = {
-      premium_price: premium_price || '500',
-      premium_duration: premium_duration || '7',
-      professional_price: professional_price || '1500',
-      professional_duration: professional_duration || '30',
-      enterprise_price: enterprise_price || '5000',
-      enterprise_duration: enterprise_duration || '30'
+      premium_price: String(premium_price || '500'),
+      premium_duration: String(premium_duration || '7'),
+      professional_price: String(professional_price || '1500'),
+      professional_duration: String(professional_duration || '30'),
+      enterprise_price: String(enterprise_price || '5000'),
+      enterprise_duration: String(enterprise_duration || '30'),
+      naira_per_mb: String(naira_per_mb || '1')
     };
     
     for (const [key, value] of Object.entries(settings)) {

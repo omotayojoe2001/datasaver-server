@@ -219,7 +219,7 @@
                     android:paddingBottom="8dp" />
             </LinearLayout>
 
-            <!-- Real Savings Card -->
+            <!-- Current Session Card -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -234,11 +234,19 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Real Savings"
+                    android:text="Current Session"
                     android:textSize="13sp"
                     android:textStyle="bold"
                     android:textColor="#B71C1C"
-                    android:layout_marginBottom="10dp" />
+                    android:layout_marginBottom="2dp" />
+                
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Resets when VPN restarts"
+                    android:textSize="10sp"
+                    android:textColor="#888888"
+                    android:layout_marginBottom="8dp" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -255,7 +263,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="0"
-                            android:textSize="20sp"
+                            android:textSize="14sp"
                             android:textStyle="bold"
                             android:textColor="#B71C1C" />
                         <TextView
@@ -276,7 +284,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="0 KB"
-                            android:textSize="20sp"
+                            android:textSize="14sp"
                             android:textStyle="bold"
                             android:textColor="#C62828" />
                         <TextView
@@ -297,7 +305,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="N0"
-                            android:textSize="20sp"
+                            android:textSize="14sp"
                             android:textStyle="bold"
                             android:textColor="#E65100" />
                         <TextView
@@ -310,7 +318,7 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- Data Summary Card -->
+            <!-- Data Summary Card (Hidden - using server data elsewhere) -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -320,13 +328,14 @@
                 android:layout_marginLeft="16dp"
                 android:layout_marginRight="16dp"
                 android:layout_marginTop="12dp"
-                android:elevation="4dp">
+                android:elevation="4dp"
+                android:visibility="gone">
 
                 <TextView
                     android:id="@+id/tvSummaryLabel"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Data Summary (Today)"
+                    android:text="Today's Summary"
                     android:textSize="14sp"
                     android:textStyle="bold"
                     android:textColor="#C62828"
@@ -354,7 +363,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="You Used"
+                            android:text="Today Used"
                             android:textSize="10sp"
                             android:textColor="#999999" />
                     </LinearLayout>
@@ -375,7 +384,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="We Saved"
+                            android:text="Today Saved"
                             android:textSize="10sp"
                             android:textColor="#999999" />
                         <TextView
@@ -404,7 +413,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Efficiency"
+                            android:text="Today Efficiency"
                             android:textSize="10sp"
                             android:textColor="#999999" />
                     </LinearLayout>
@@ -1429,7 +1438,7 @@
                         android:text="Up to \u20a6500/referral"
                         android:textSize="11sp"
                         android:textStyle="bold"
-                        android:textColor="#2E7D32"
+                        android:textColor="#FFFFFF"
                         android:background="@drawable/btn_green_rounded"
                         android:paddingLeft="8dp"
                         android:paddingRight="8dp"
@@ -1440,7 +1449,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Share your link. When they sign up, you earn!"
+                    android:text="Tap code to copy. Share with friends to earn!"
                     android:textSize="12sp"
                     android:textColor="#777777"
                     android:layout_marginTop="4dp" />
@@ -1518,7 +1527,7 @@
                         android:id="@+id/btnShareReferral"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="SHARE"
+                        android:text="COPY"
                         android:textSize="12sp"
                         android:textStyle="bold"
                         android:textColor="#FFFFFF"
@@ -1565,6 +1574,19 @@
                 android:paddingLeft="16dp"
                 android:paddingRight="16dp"
                 android:paddingBottom="16dp" />
+
+            <!-- Big Refresh Button -->
+            <Button
+                android:id="@+id/btnRefreshTasksBig"
+                android:layout_width="200dp"
+                android:layout_height="48dp"
+                android:layout_gravity="center"
+                android:text="Refresh Tasks"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:textColor="#FFFFFF"
+                android:background="@drawable/btn_rounded"
+                android:layout_marginBottom="16dp" />
 
             <TextView
                 android:id="@+id/tvNoTasks"
@@ -1681,9 +1703,7 @@
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- Data Saving Preferences -->
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Data Saving Preferences" android:textSize="11sp" android:textColor="#90A4AE" android:layout_marginBottom="8dp" />
-
+                <!-- VPN Settings (functional) -->
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/settings_card" android:elevation="3dp" android:layout_marginBottom="16dp">
                     <LinearLayout android:id="@+id/rowBgGuard" android:layout_width="match_parent" android:layout_height="50dp" android:orientation="horizontal" android:gravity="center_vertical" android:paddingLeft="14dp" android:paddingRight="14dp">
                         <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Background Guard" android:textSize="14sp" android:textColor="#333333" />
@@ -1693,16 +1713,6 @@
                     <LinearLayout android:id="@+id/rowBypassApps" android:layout_width="match_parent" android:layout_height="50dp" android:orientation="horizontal" android:gravity="center_vertical" android:paddingLeft="14dp" android:paddingRight="14dp">
                         <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="VPN Bypass Apps" android:textSize="14sp" android:textColor="#333333" />
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text=">" android:textSize="18sp" android:textColor="#CCCCCC" />
-                    </LinearLayout>
-                    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#F0F0F0" />
-                    <LinearLayout android:id="@+id/rowImageQuality" android:layout_width="match_parent" android:layout_height="50dp" android:orientation="horizontal" android:gravity="center_vertical" android:paddingLeft="14dp" android:paddingRight="14dp">
-                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Image Quality" android:textSize="14sp" android:textColor="#333333" />
-                        <TextView android:id="@+id/tvImageQuality" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Medium >" android:textSize="12sp" android:textColor="#C62828" />
-                    </LinearLayout>
-                    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#F0F0F0" />
-                    <LinearLayout android:id="@+id/rowWifiCompress" android:layout_width="match_parent" android:layout_height="50dp" android:orientation="horizontal" android:gravity="center_vertical" android:paddingLeft="14dp" android:paddingRight="14dp">
-                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Compress on WiFi" android:textSize="14sp" android:textColor="#333333" />
-                        <TextView android:id="@+id/tvWifiCompress" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="OFF" android:textSize="12sp" android:textColor="#1565C0" android:textStyle="bold" />
                     </LinearLayout>
                     <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#F0F0F0" />
                     <LinearLayout android:layout_width="match_parent" android:layout_height="50dp" android:orientation="horizontal" android:gravity="center_vertical" android:paddingLeft="14dp" android:paddingRight="14dp">
@@ -1724,6 +1734,12 @@
                         <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="App Version" android:textSize="14sp" android:textColor="#333333" />
                         <TextView android:id="@+id/tvAppVersion" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="v1.0.0" android:textSize="12sp" android:textColor="#90A4AE" />
                     </LinearLayout>
+                </LinearLayout>
+
+                <!-- Activity Log -->
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="ACTIVITY LOG" android:textSize="12sp" android:textColor="#90A4AE" android:layout_marginTop="16dp" android:layout_marginBottom="8dp" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/card_bg" android:padding="12dp">
+                    <TextView android:id="@+id/tvActivityLog" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Loading..." android:textSize="13sp" android:textColor="#333333" android:maxLines="10" android:ellipsize="end" />
                 </LinearLayout>
 
                 <!-- Logout -->
@@ -1844,19 +1860,34 @@
                     android:textSize="12sp"
                     android:textColor="#B0BEC5"
                     android:layout_marginBottom="6dp" />
-                <EditText
-                    android:id="@+id/loginPinField"
+                <FrameLayout
                     android:layout_width="match_parent"
                     android:layout_height="48dp"
-                    android:hint="Enter your 4-digit PIN"
-                    android:inputType="numberPassword"
-                    android:maxLength="4"
-                    android:background="@drawable/input_bg"
-                    android:padding="12dp"
-                    android:textSize="15sp"
-                    android:textColor="#333333"
-                    android:textColorHint="#90A4AE"
-                    android:layout_marginBottom="24dp" />
+                    android:layout_marginBottom="24dp">
+                    <EditText
+                        android:id="@+id/loginPinField"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:hint="Enter your 4-digit PIN"
+                        android:inputType="numberPassword"
+                        android:maxLength="4"
+                        android:background="@drawable/input_bg"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="48dp"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp"
+                        android:textSize="15sp"
+                        android:textColor="#333333"
+                        android:textColorHint="#90A4AE" />
+                    <ImageView
+                        android:id="@+id/btnToggleLoginPin"
+                        android:layout_width="44dp"
+                        android:layout_height="match_parent"
+                        android:layout_gravity="end|center_vertical"
+                        android:padding="10dp"
+                        android:src="@drawable/ic_eye_open"
+                        android:contentDescription="Show or hide PIN" />
+                </FrameLayout>
 
                 <Button
                     android:id="@+id/btnDoLogin"
@@ -1957,13 +1988,48 @@
                     android:textSize="12sp"
                     android:textColor="#B0BEC5"
                     android:layout_marginBottom="6dp" />
-                <EditText
-                    android:id="@+id/signupPin"
+                <FrameLayout
                     android:layout_width="match_parent"
                     android:layout_height="48dp"
-                    android:hint="Create a 4-digit PIN"
-                    android:inputType="numberPassword"
-                    android:maxLength="4"
+                    android:layout_marginBottom="24dp">
+                    <EditText
+                        android:id="@+id/signupPin"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:hint="Create a 4-digit PIN"
+                        android:inputType="numberPassword"
+                        android:maxLength="4"
+                        android:background="@drawable/input_bg"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="48dp"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp"
+                        android:textSize="15sp"
+                        android:textColor="#333333"
+                        android:textColorHint="#90A4AE" />
+                    <ImageView
+                        android:id="@+id/btnToggleSignupPin"
+                        android:layout_width="44dp"
+                        android:layout_height="match_parent"
+                        android:layout_gravity="end|center_vertical"
+                        android:padding="10dp"
+                        android:src="@drawable/ic_eye_open"
+                        android:contentDescription="Show or hide PIN" />
+                </FrameLayout>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Referral Code (optional)"
+                    android:textSize="12sp"
+                    android:textColor="#B0BEC5"
+                    android:layout_marginBottom="6dp" />
+                <EditText
+                    android:id="@+id/signupReferral"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:hint="Enter a friend's code e.g. DS123456"
+                    android:inputType="textCapCharacters"
                     android:background="@drawable/input_bg"
                     android:padding="12dp"
                     android:textSize="15sp"

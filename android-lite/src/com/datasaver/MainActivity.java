@@ -126,10 +126,10 @@ public class MainActivity extends Activity {
         {160L * 1024 * 1024 * 1024, 30000},
     };
 
+    public static volatile double nairaPerMB = 1.0;
+
     private static double bytesToNaira(long bytes) {
         if (bytes <= 0) return 0;
-        // Value: 1 MB = ₦1
-        double nairaPerMB = 1.0;
         double mb = bytes / (1024.0 * 1024.0);
         return mb * nairaPerMB;
     }
@@ -267,6 +267,7 @@ public class MainActivity extends Activity {
         filterMonth.setOnClickListener(v -> applyFilter("month", filterToday, filterWeek, filterMonth));
 
         restoreSavedStats();
+        nairaPerMB = prefs().getFloat("naira_per_mb", 1.0f);
         // Load real savings from server (survives restarts)
         loadSavingsFromServer();
         // Restore VPN counters from SharedPreferences
@@ -391,30 +392,34 @@ public class MainActivity extends Activity {
                 while ((line = reader.readLine()) != null) sb.append(line);
                 reader.close();
                 JSONObject res = new JSONObject(sb.toString());
-                long serverBlocked = res.optLong("total_blocked", 0);
-                // Use server value if higher than local (only real counts)
-                if (serverBlocked > DataSaverVpnService.blockedAdRequests.get() + DataSaverVpnService.blockedBgSyncs.get()) {
-                    long currentAdR = DataSaverVpnService.blockedAdRequests.get();
-                    long currentBgR = DataSaverVpnService.blockedBgSyncs.get();
-                    if (currentAdR + currentBgR > 0) {
-                        double ratio = (double) serverBlocked / (currentAdR + currentBgR);
-                        DataSaverVpnService.blockedAdRequests.set((long)(currentAdR * ratio));
-                        DataSaverVpnService.blockedBgSyncs.set(serverBlocked - (long)(currentAdR * ratio));
-                    } else {
-                        DataSaverVpnService.blockedAdRequests.set(serverBlocked);
-                    }
-                    prefs().edit()
-                        .putLong("real_ad_requests", DataSaverVpnService.blockedAdRequests.get())
-                        .putLong("real_bg_syncs", DataSaverVpnService.blockedBgSyncs.get())
-                        .apply();
+                double rate = res.optDouble("naira_per_mb", 0);
+                if (rate > 0) {
+                    nairaPerMB = rate;
+                    prefs().edit().putFloat("naira_per_mb", (float) rate).apply();
                 }
-                // Store period breakdowns
+                long totalSaved = res.optLong("total_saved", 0);
+                long totalBlocked = res.optLong("total_blocked", 0);
+                serverAllTimeSaved = totalSaved;
+                serverAllTimeBlocked = totalBlocked;
+                // Store period breakdowns for homepage & history display
                 JSONObject today = res.optJSONObject("today");
                 JSONObject week = res.optJSONObject("week");
                 JSONObject month = res.optJSONObject("month");
-                if (today != null) prefs().edit().putLong("savings_today", today.optLong("saved", 0)).apply();
-                if (week != null) prefs().edit().putLong("savings_week", week.optLong("saved", 0)).apply();
-                if (month != null) prefs().edit().putLong("savings_month", month.optLong("saved", 0)).apply();
+                if (today != null) {
+                    serverTodaySaved = today.optLong("saved", 0);
+                    serverTodayBlocked = today.optLong("blocked", 0);
+                    prefs().edit().putLong("savings_today", serverTodaySaved).apply();
+                }
+                if (week != null) {
+                    serverWeekSaved = week.optLong("saved", 0);
+                    serverWeekBlocked = week.optLong("blocked", 0);
+                    prefs().edit().putLong("savings_week", serverWeekSaved).apply();
+                }
+                if (month != null) {
+                    serverMonthSaved = month.optLong("saved", 0);
+                    serverMonthBlocked = month.optLong("blocked", 0);
+                    prefs().edit().putLong("savings_month", serverMonthSaved).apply();
+                }
                 handler.post(() -> updateSummary());
             } catch (Exception e) {
                 // Server unavailable, use local data
@@ -607,6 +612,10 @@ public class MainActivity extends Activity {
             }).start();
         });
 
+        // PIN visibility toggles (login + signup)
+        attachPinToggle(R.id.loginPinField, R.id.btnToggleLoginPin);
+        attachPinToggle(R.id.signupPin, R.id.btnToggleSignupPin);
+
         // SIGNUP button
         findViewById(R.id.btnDoSignup).setOnClickListener(v -> {
             String name = ((EditText) findViewById(R.id.signupName)).getText().toString().trim();
@@ -738,6 +747,25 @@ public class MainActivity extends Activity {
             signupForm.setVisibility(View.GONE);
         }
         findViewById(R.id.tvLoginStatus).setVisibility(View.GONE);
+    }
+
+    private void attachPinToggle(int editTextId, int toggleBtnId) {
+        EditText et = findViewById(editTextId);
+        android.widget.ImageView btn = findViewById(toggleBtnId);
+        if (et == null || btn == null) return;
+        final boolean[] visible = {false};
+        btn.setOnClickListener(v -> {
+            visible[0] = !visible[0];
+            int sel = et.getSelectionStart();
+            if (visible[0]) {
+                et.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+                btn.setImageResource(R.drawable.ic_eye_closed);
+            } else {
+                et.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+                btn.setImageResource(R.drawable.ic_eye_open);
+            }
+            if (sel >= 0 && sel <= et.getText().length()) et.setSelection(sel);
+        });
     }
 
     private void showAuthError(TextView tv, String msg) {
@@ -1582,6 +1610,7 @@ public class MainActivity extends Activity {
         // Reset device-level counters/savings so a different account on this device does not inherit the previous user's data
         prefs().edit()
             .remove("real_ad_requests").remove("real_bg_syncs").remove("real_total_dns")
+            .remove("synced_ad_requests").remove("synced_bg_syncs").remove("synced_total_dns")
             .remove("real_total_packets").remove("savings_date")
             .remove("last_notif_id").remove("unread_notif_count").remove("referral_code")
             .remove("last_daily_summary").remove("last_task_reminder").remove("last_upgrade_prompt")
@@ -2643,6 +2672,11 @@ public class MainActivity extends Activity {
                 while ((pline = preader.readLine()) != null) psb.append(pline);
                 preader.close();
                 JSONObject pres = new JSONObject(psb.toString());
+                double rate = pres.optDouble("naira_per_mb", 0);
+                if (rate > 0) {
+                    nairaPerMB = rate;
+                    prefs().edit().putFloat("naira_per_mb", (float) rate).apply();
+                }
                 JSONObject prem = pres.optJSONObject("premium");
                 JSONObject prof = pres.optJSONObject("professional");
                 JSONObject ent = pres.optJSONObject("enterprise");
@@ -4277,10 +4311,7 @@ public class MainActivity extends Activity {
             card.addView(textCol);
 
             // Per-app blocked count from VPN tracking (real)
-            long appBlocked = 0;
-            if (DataSaverVpnService.perAppBlockedCount.containsKey(entry.getKey())) {
-                appBlocked = DataSaverVpnService.perAppBlockedCount.get(entry.getKey()).get();
-            }
+            long appBlocked = getBlockedCountForApp(entry.getKey());
 
             // Right column: usage + blocked
             LinearLayout savedCol = new LinearLayout(this);
@@ -4311,6 +4342,37 @@ public class MainActivity extends Activity {
         }
     }
 
+    private final java.util.Map<String, String> appNameToPackage = new java.util.HashMap<>();
+
+    private long getBlockedCountForApp(String appName) {
+        if (appName == null || DataSaverVpnService.perAppBlockedCount.isEmpty()) return 0;
+        long count = 0;
+        if (DataSaverVpnService.perAppBlockedCount.containsKey(appName)) {
+            count += DataSaverVpnService.perAppBlockedCount.get(appName).get();
+        }
+        // Check priority apps mapping (display name -> package name)
+        for (String[] p : DataSaverService.PRIORITY_APPS) {
+            if (p[1].equalsIgnoreCase(appName) && DataSaverVpnService.perAppBlockedCount.containsKey(p[0])) {
+                count += DataSaverVpnService.perAppBlockedCount.get(p[0]).get();
+            }
+        }
+        // Lazy-populate installed app label -> package cache
+        if (appNameToPackage.isEmpty()) {
+            try {
+                PackageManager pm = getPackageManager();
+                for (ApplicationInfo ai : pm.getInstalledApplications(0)) {
+                    String label = pm.getApplicationLabel(ai).toString();
+                    appNameToPackage.put(label.toLowerCase(), ai.packageName);
+                }
+            } catch (Exception ignored) {}
+        }
+        String pkg = appNameToPackage.get(appName.toLowerCase());
+        if (pkg != null && DataSaverVpnService.perAppBlockedCount.containsKey(pkg)) {
+            count += DataSaverVpnService.perAppBlockedCount.get(pkg).get();
+        }
+        return count;
+    }
+
     private long totalAppDataForBar() {
         long total = DataSaverService.totalBytesRx + DataSaverService.totalBytesTx;
         if (total <= 0) {
@@ -4337,10 +4399,7 @@ public class MainActivity extends Activity {
 
         long total = rx + tx;
         // Real per-app blocked count from VPN
-        long appBlocked = 0;
-        if (DataSaverVpnService.perAppBlockedCount.containsKey(appName)) {
-            appBlocked = DataSaverVpnService.perAppBlockedCount.get(appName).get();
-        }
+        long appBlocked = getBlockedCountForApp(appName);
         // Estimate saved: 5KB per blocked request
         long appSavedBytes = appBlocked * 5 * 1024;
 
