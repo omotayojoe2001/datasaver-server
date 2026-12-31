@@ -1268,26 +1268,37 @@ app.get('/admin/api/dashboard', adminAuth, async (req, res) => {
     // Calculate stats
     const totalUsers = users?.length || 0;
     const signupsToday = users?.filter(u => u.created_at?.startsWith(today)).length || 0;
-    const activeSubscriptions = users?.filter(u => u.subscription_plan && u.subscription_plan !== 'basic' && (!u.subscription_expires_at || new Date(u.subscription_expires_at) > new Date())).length || 0;
-    
-    // Revenue calculations
+    const activeSubscriptions = users?.filter(u => {
+      const plan = (u.subscription_plan || '').toLowerCase();
+      return plan && plan !== 'none' && plan !== 'basic' && plan !== 'free' && (!u.subscription_expires_at || new Date(u.subscription_expires_at) > new Date());
+    }).length || 0;
+
+    // Airtime/Data revenue calculations
     const successTxns = txns?.filter(t => t.status === 'success') || [];
     const revenueToday = successTxns.filter(t => t.created_at?.startsWith(today)).reduce((sum, t) => sum + (parseFloat(t.amount) || 0), 0);
     const revenueWeek = successTxns.filter(t => t.created_at >= weekAgo).reduce((sum, t) => sum + (parseFloat(t.amount) || 0), 0);
-    const revenueTotal = successTxns.reduce((sum, t) => sum + (parseFloat(t.amount) || 0), 0);
-    
+    const airtimeDataTotal = successTxns.reduce((sum, t) => sum + (parseFloat(t.amount) || 0), 0);
+
+    // Subscription revenue
+    const { data: subs } = await supabase.from('subscriptions').select('amount, status');
+    const subscriptionRevenue = (subs || [])
+      .filter(s => !s.status || s.status === 'active' || s.status === 'success' || s.status === 'completed')
+      .reduce((sum, s) => sum + (parseFloat(s.amount) || 0), 0);
+    const revenueTotal = airtimeDataTotal + subscriptionRevenue;
+
     // Wallet deposits (only count successful/completed credits, never failed/pending)
-    const { data: walletTxns } = await supabase.from('wallet_transactions').select('amount, type, status').eq('type', 'credit') || { data: [] };
-    const depositsTotal = (walletTxns || [])
-      .filter(t => !t.status || t.status === 'success' || t.status === 'completed')
+    const { data: walletTxns } = await supabase.from('wallet_transactions').select('amount, type, status');
+    const validWalletTxns = (walletTxns || []).filter(t => !t.status || t.status === 'success' || t.status === 'completed');
+    const depositsTotal = validWalletTxns
+      .filter(t => t.type === 'credit')
       .reduce((sum, t) => sum + (parseFloat(t.amount) || 0), 0);
-    
-    // Profit = deposits - spent
-    const profit = depositsTotal - revenueTotal;
-    
+
+    const walletBalanceTotal = (users || []).reduce((sum, u) => sum + (parseFloat(u.wallet_balance) || 0), 0);
+    const profit = revenueTotal;
+
     // Pending tasks
     const { count: pendingTasks } = await supabase.from('task_submissions').select('*', { count: 'exact', head: true }).eq('status', 'pending');
-    
+
     res.json({
       totalUsers,
       signupsToday,
@@ -1295,7 +1306,10 @@ app.get('/admin/api/dashboard', adminAuth, async (req, res) => {
       revenueToday,
       revenueWeek,
       revenueTotal,
+      airtimeDataTotal,
+      subscriptionRevenue,
       depositsTotal,
+      walletBalanceTotal,
       profit,
       pendingTasks: pendingTasks || 0,
       recentUsers: users?.slice(0, 5) || [],
@@ -2427,7 +2441,11 @@ app.get('/admin/api/wallet-transactions', adminAuth, async (req, res) => {
     if (type && type !== 'all') query = query.eq('type', type);
     const { data, error } = await query;
     if (error) return res.status(500).json({ error: error.message });
-    res.json({ transactions: data || [], total: data?.length || 0 });
+    const rows = data || [];
+    const valid = rows.filter(t => !t.status || t.status === 'success' || t.status === 'completed');
+    const totalIn = valid.filter(t => t.type === 'credit' || t.type === 'task_reward' || t.type === 'referral_reward').reduce((s, t) => s + (parseFloat(t.amount) || 0), 0);
+    const totalOut = valid.filter(t => t.type === 'debit').reduce((s, t) => s + (parseFloat(t.amount) || 0), 0);
+    res.json({ transactions: rows, total: rows.length, totalIn, totalOut, netBalance: totalIn - totalOut });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
