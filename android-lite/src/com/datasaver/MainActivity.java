@@ -3107,10 +3107,10 @@ public class MainActivity extends Activity {
                 btn.setEnabled(false);
             } else {
                 String btnPrice = price + period;
-                btn.setText("SUBSCRIBE - " + btnPrice);
-                btn.setTextColor(0xFFFFFFFF);
-                btn.setBackground(getResources().getDrawable(R.drawable.btn_rounded));
-                btn.setOnClickListener(v -> subscribeToPlan(planId, planName, btnPrice));
+                btn.setText("INCLUDED FREE");
+                btn.setTextColor(0xFF2E7D32);
+                btn.setBackground(getResources().getDrawable(R.drawable.btn_blue_rounded));
+                btn.setOnClickListener(v -> Toast.makeText(this, "Background Data Saver is free for all users in this edition.", Toast.LENGTH_SHORT).show());
             }
             card.addView(btn);
             container.addView(card);
@@ -3949,20 +3949,6 @@ public class MainActivity extends Activity {
             polling = false;
             handler.postDelayed(() -> updateUI(), 500);
         } else {
-            // Check if user has a valid subscription before allowing DataSaver
-            String plan = prefs().getString("subscription_plan", "").toLowerCase();
-            if (plan.isEmpty() || plan.equals("none") || plan.equals("basic") || plan.equals("free")) {
-                // No subscription - prompt to subscribe
-                showAppDialog(
-                    "Subscription Required",
-                    "You need an active Premium, Professional, or Enterprise plan to use DataSaver. Would you like to subscribe now?",
-                    "Subscribe",
-                    () -> switchTab(2),
-                    "Cancel",
-                    null
-                );
-                return;
-            }
             // Usage permission is optional — app still works without it (just no app breakdown)
             if (!hasUsagePermission()) {
                 tvAppUsageEmpty.setText("Tap here to grant permission for app usage breakdown (optional)");
@@ -3971,7 +3957,7 @@ public class MainActivity extends Activity {
             if (!prefs().getBoolean("vpn_disclosure_accepted", false)) {
                 showAppDialog(
                     "How DataSaver VPN Works",
-                    "Acorn Datasaver uses Android's local VPN service to inspect DNS requests on your device and block ads and unwanted background traffic.\n\n"
+                    "Acorn Datasaver uses Android's local VPN service to inspect DNS requests on your device and stop unwanted background app data syncs.\n\n"
                         + "Your browsing content is never logged, stored, or sold.",
                     "Continue",
                     () -> {
@@ -4026,7 +4012,7 @@ public class MainActivity extends Activity {
         if (isFinishing()) return;
         showAppDialog(
             "Keep Your Favorite Apps Working",
-            "DataSaver is now ON and blocking ads to save your data.\n\n"
+            "DataSaver is now ON and saving your data by stopping background data waste.\n\n"
                 + "If any app (like YouTube Music, streaming, or banking apps) stops loading or acts slow, "
                 + "tap \"Open Protected Apps\" below and tick that app so DataSaver leaves it untouched.",
             "Open Protected Apps",

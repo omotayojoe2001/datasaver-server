@@ -328,7 +328,7 @@ public class DataSaverVpnService extends VpnService {
     private static final int FREE_AD_BLOCK_DAILY_LIMIT = 50;
 
     private boolean canBlockAd() {
-        return true; // No limit - block all ads for all users
+        return false; // Play Store compliant: Background Data Firewall only (no ad-blocking in other apps)
     }
 
     // Cache DNS server address — avoid repeated DNS lookups inside packet loop
@@ -486,17 +486,10 @@ public class DataSaverVpnService extends VpnService {
             domain.contains("apple.com") || domain.contains("icloud") ||
             domain.contains("outlook") || domain.contains("live.com") ||
             domain.contains("paystack") || domain.contains("flutterwave")) return false;
-        if ("none".equals(userPlan)) return false;
         String appPackage = domainToPackage(domain);
         if (appPackage == null) return false;
         // Use cached bypass list — not a disk read every packet
         if (getBypassApps().contains(appPackage)) return false;
-        if ("premium".equals(userPlan)) {
-            boolean isSocial = appPackage.contains("facebook") || appPackage.contains("instagram")
-                || appPackage.contains("tiktok") || appPackage.contains("musically")
-                || appPackage.contains("twitter") || appPackage.contains("snapchat");
-            if (!isSocial) return false;
-        }
         if (appPackage.equals(foregroundPackage)) return false;
         SharedPreferences sp = getSharedPreferences("datasaver", MODE_PRIVATE);
         if (!sp.getBoolean("bg_block_enabled", true)) return false;

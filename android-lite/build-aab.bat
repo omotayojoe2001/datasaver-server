@@ -3,7 +3,7 @@ setlocal enabledelayedexpansion
 
 set ANDROID_HOME=C:\Android\sdk
 set BUILD_TOOLS=%ANDROID_HOME%\build-tools\35.0.0
-set PLATFORM=%ANDROID_HOME%\platforms\android-34\android.jar
+set PLATFORM=%ANDROID_HOME%\platforms\android-36\android.jar
 
 set PROJECT=c:\Users\user\Pictures\dataapp\android-lite
 set SRC=%PROJECT%\src
@@ -47,7 +47,7 @@ if errorlevel 1 (
 )
 
 echo [3/7] Linking proto-format APK and R.java...
-"%BUILD_TOOLS%\aapt2.exe" link --proto-format -o "%BIN%\base-proto.apk" -I "%PLATFORM%" --manifest "%PROJECT%\AndroidManifest.xml" --min-sdk-version 21 --target-sdk-version 34 --version-code 3 --version-name 1.2.0 --java "%GEN%" -R "%BIN%\res.zip" --auto-add-overlay
+"%BUILD_TOOLS%\aapt2.exe" link --proto-format -o "%BIN%\base-proto.apk" -I "%PLATFORM%" --manifest "%PROJECT%\AndroidManifest.xml" --min-sdk-version 21 --target-sdk-version 36 --version-code 4 --version-name 1.3.0 --java "%GEN%" -R "%BIN%\res.zip" --auto-add-overlay
 if errorlevel 1 (
     echo ERROR: aapt2 link failed
     exit /b 1

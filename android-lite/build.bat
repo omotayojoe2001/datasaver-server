@@ -3,7 +3,7 @@ setlocal
 
 set ANDROID_HOME=C:\Android\sdk
 set BUILD_TOOLS=%ANDROID_HOME%\build-tools\35.0.0
-set PLATFORM=%ANDROID_HOME%\platforms\android-34\android.jar
+set PLATFORM=%ANDROID_HOME%\platforms\android-36\android.jar
 
 set PROJECT=c:\Users\user\Pictures\dataapp\android-lite
 set SRC=%PROJECT%\src
@@ -18,11 +18,11 @@ echo.
 echo [1/7] Cleaning...
 if exist "%GEN%" rmdir /s /q "%GEN%"
 if exist "%BIN%" rmdir /s /q "%BIN%"
-if exist "%OUT%" rmdir /s /q "%OUT%"
+if not exist "%OUT%" mkdir "%OUT%"
+if exist "%OUT%\datasaver*.apk*" del /q "%OUT%\datasaver*.apk*"
 mkdir "%GEN%"
 mkdir "%BIN%"
 mkdir "%BIN%\classes"
-mkdir "%OUT%"
 
 echo [2/7] Generating R.java...
 "%BUILD_TOOLS%\aapt.exe" package -f -m -S "%RES%" -J "%GEN%" -M "%PROJECT%\AndroidManifest.xml" -I "%PLATFORM%"
