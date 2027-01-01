@@ -3052,10 +3052,10 @@ public class MainActivity extends Activity {
             priceCol.setOrientation(LinearLayout.VERTICAL);
             priceCol.setGravity(Gravity.RIGHT);
             TextView tvPrice = new TextView(this);
-            tvPrice.setText(price + period);
-            tvPrice.setTextSize(18);
+            tvPrice.setText("FREE");
+            tvPrice.setTextSize(16);
             tvPrice.setTypeface(null, Typeface.BOLD);
-            tvPrice.setTextColor(0xFFC62828);
+            tvPrice.setTextColor(0xFF2E7D32);
             priceCol.addView(tvPrice);
             titleRow.addView(priceCol);
             card.addView(titleRow);
@@ -4423,13 +4423,8 @@ public class MainActivity extends Activity {
             tvRealMoney.setText(formatNaira(savedNaira) + " value");
         }
 
-        // Upgrade banner for free users
-        String plan = prefs().getString("subscription_plan", "none");
-        if ("none".equals(plan)) {
-            showUpgradeBanner(0, false);
-        } else {
-            hideUpgradeBanner();
-        }
+        // Play Store edition: all data-saving features are free (no upgrade banner)
+        hideUpgradeBanner();
 
         // Bar chart — blocked vs total DNS queries
         long totalBar = Math.max(totalDns, 1);
