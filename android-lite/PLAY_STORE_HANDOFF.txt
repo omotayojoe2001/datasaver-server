@@ -1,5 +1,5 @@
 ACORN DATASAVER
-GOOGLE PLAY STORE SUBMISSION HANDOFF GUIDE
+GOOGLE PLAY STORE SUBMISSION AND BILLING HANDOFF GUIDE
 
 1. RELEASE FILES
 
@@ -21,56 +21,76 @@ Algorithm: RSA 2048 bit (SHA256withRSA), valid for 10,000 days
 
 App Name: Acorn Datasaver
 Package Name: com.datasaver
-Version Code: 3
-Version Name: 1.2.0
+Version Code: 5
+Version Name: 1.4.0
 Minimum Android Version: API 21 (Android 5.0)
-Target Android Version: API 34 (Android 14)
+Target Android Version: API 36 (Android 16)
 
 Privacy Policy URL:
 https://acorndigitalsolution.com/ecosystem/data-saver/privacy
 
 Account Deletion URL:
 https://acorndigitalsolution.com/ecosystem/data-saver/delete-account
-(Note: In addition to the web link above, the app also has a built in Delete Account button inside the Profile tab.)
+(Note: The app also includes a built in Delete Account button inside the Profile tab.)
 
 
-3. PLAY STORE POLICY AND PERMISSION CHANGES ALREADY COMPLETED
+3. GOOGLE PLAY BILLING SETUP (REQUIRED BEFORE PRODUCTION REVIEW)
 
-a) Package Visibility:
-Replaced QUERY_ALL_PACKAGES with a standard <queries> intent filter for launcher apps in AndroidManifest.xml. Protected Apps and App Data Usage continue to work without triggering Google Play's restricted QUERY_ALL_PACKAGES policy.
+The app now uses Google Play Billing Library 7.1.1 (com.android.vending.BILLING) for all app subscription plans. Wallet and Paystack are used strictly for Airtime and Mobile Data (VTU) purchases, which Google Play permits.
 
-b) Battery Optimization:
-Removed REQUEST_IGNORE_BATTERY_OPTIMIZATIONS from AndroidManifest.xml and removed the system popup call in MainActivity.java to prevent automatic Play Store rejection.
+In Google Play Console, go to Monetize -> Products -> Subscriptions and create these 3 exact Subscription Product IDs (each with an active base plan and your Naira pricing):
 
-c) Exact Alarms:
-Removed SCHEDULE_EXACT_ALARM from AndroidManifest.xml and updated NotificationReceiver.java to use setAndAllowWhileIdle and set.
+  1. datasaver_premium       (Premium Plan, e.g. 7 days)
+  2. datasaver_professional  (Professional Plan, e.g. 30 days)
+  3. datasaver_enterprise    (Enterprise Plan, e.g. 30 days)
 
-d) Prominent VPN Disclosure:
-Added a clear in app disclosure dialog ("How DataSaver VPN Works") that appears before Android's VpnService permission prompt, explaining that DataSaver only inspects local DNS requests on the device to block ads and background waste, and never logs, stores, or sells browsing content.
-
-e) Foreground Service Type:
-Configured android:foregroundServiceType="dataSync" on DataSaverService, DataSaverVpnService, and NotificationPollService for Android 14 compatibility.
-
-f) In App Account Deletion:
-Added a Delete Account button at the bottom of the Profile tab that verifies the user's 4 digit PIN and permanently deletes their account and associated data from the database.
-
-g) Release Signing:
-The .aab bundle is built with aapt2 and bundletool and signed with release.keystore (not a debug keystore).
+Important order of steps in Play Console:
+  1. Upload datasaver-release.aab to Internal Testing first so Play Console unlocks the Subscriptions menu for this package.
+  2. Create the 3 subscription products above and activate their base plans.
+  3. Add your team's Gmail addresses under Setup -> License testing and Internal Testing to test purchases with free Google Play test cards.
+  4. Once verified, promote the release to Production.
 
 
-4. PLAY CONSOLE FORM ANSWERS
+4. PLAY STORE POLICY AND PERMISSION FIXES COMPLETED
+
+a) Android 16 Target SDK:
+Updated targetSdkVersion to 36 (Android 16).
+
+b) No In App Ad Blocking:
+Disabled third party in app ad blocking. The local VPN operates strictly as a Background Data Firewall that stops unwanted background app syncs without interfering with ads inside other apps. All UI text on the Plans tab and dialogs reflects Background Data Firewall only.
+
+c) Google Play Billing for App Subscriptions:
+Replaced Wallet and Paystack subscription checkout with Google Play BillingClient 7.1.1. Users must hold an active subscription to activate the Background Data Firewall.
+
+d) Package Visibility:
+Replaced QUERY_ALL_PACKAGES with a standard <queries> intent filter for launcher apps and Google Play Billing binding in AndroidManifest.xml.
+
+e) Battery Optimization and Exact Alarms:
+Removed REQUEST_IGNORE_BATTERY_OPTIMIZATIONS and SCHEDULE_EXACT_ALARM from AndroidManifest.xml.
+
+f) Prominent VPN Disclosure:
+Added a clear in app disclosure dialog ("How DataSaver VPN Works") shown before Android's VpnService permission prompt, explaining that DataSaver inspects DNS queries locally on the device only to stop background app data waste, and never logs, stores, or sells browsing content.
+
+g) Foreground Service Type:
+Configured android:foregroundServiceType="dataSync" on DataSaverService, DataSaverVpnService, and NotificationPollService.
+
+h) In App Account Deletion:
+Added a Delete Account button at the bottom of the Profile tab that verifies the user's 4 digit PIN and permanently deletes their account and associated records.
+
+
+5. PLAY CONSOLE FORM ANSWERS
 
 App Access:
-Select "All or some functionality is restricted" because users must sign in and hold a subscription plan to activate the VPN.
-Create a test account (phone, email, and 4 digit PIN) with an active subscription enabled in the Admin Panel, and enter those test credentials in Play Console so Google reviewers can sign in and test the VPN toggle.
+Select "All or some functionality is restricted" because users must sign in and have an active subscription to turn on the Background Data Firewall.
+Create a test account (phone, email, and 4 digit PIN) with an active subscription enabled in the Admin Panel, and enter those test credentials in Play Console so Google reviewers can sign in and test the VPN.
 
 VpnService Declaration (App Content -> VpnService):
-Core Purpose: Local DNS ad blocking and background data saver.
-Data Handled: Only DNS domain queries are inspected on the device to block known ad domains and unwanted background app syncs. Normal web and app traffic is not routed through any remote VPN server, and browsing content is never logged, stored, or sold.
+Core Purpose: Background data firewall and data usage saver.
+Data Handled: Only DNS domain queries are inspected locally on the device to block unwanted background app data syncs. Normal web and app traffic is not routed through any remote VPN server, and browsing content is never logged, stored, or sold.
 Prominent Disclosure: Displayed in app immediately before VpnService.prepare() is called.
 
 Foreground Service Declaration (dataSync):
-Used by DataSaverVpnService (local DNS tunnel), DataSaverService (live data usage display), and NotificationPollService (account and transaction notifications). Each displays an ongoing user visible notification while running.
+Used by DataSaverVpnService (local DNS firewall), DataSaverService (live data usage stats), and NotificationPollService (account and transaction notifications). Each displays an ongoing user visible notification while running.
 
 Usage Access Permission (PACKAGE_USAGE_STATS):
 Optional permission requested only when the user chooses to view per app mobile and Wi Fi data usage stats via NetworkStatsManager.
@@ -79,7 +99,7 @@ Data Safety Form (App Content -> Data Safety):
 Data Collected:
   Personal info: Name, Email address, Phone number (used for account login, airtime, and data purchases)
   Photos: Optional Profile photo and Earn task proof screenshots
-  Financial info: Wallet balance, Paystack deposits, and airtime or data transaction history
+  Financial info: Wallet balance, Paystack deposits, Google Play subscription tokens, and airtime or data transaction history
   App activity and Device IDs: Blocked request counts, saved bytes, and device ID
 Data Practices:
   All data is encrypted in transit over HTTPS.
@@ -87,28 +107,29 @@ Data Practices:
   User data is not sold to third parties.
 
 Content Rating and Financial Features:
-Declare wallet top ups (Paystack), airtime and mobile data purchases, and subscription plans accurately in the Content Rating and Financial Features questionnaires.
+Declare Google Play subscriptions, wallet top ups (Paystack), and real world telecom purchases (Airtime and Mobile Data) accurately in the Content Rating and Financial Features questionnaires.
 
 
-5. STORE LISTING ASSETS NEEDED BEFORE SUBMISSION
+6. STORE LISTING ASSETS NEEDED BEFORE SUBMISSION
 
 App Icon: 512 x 512 px PNG
 Feature Graphic: 1024 x 500 px PNG or JPG
 Phone Screenshots: 2 to 8 screenshots showing:
-  1. Home screen with VPN connected and Current Session savings
+  1. Home screen with Background Data Firewall connected and savings summary
   2. Most Blocked and App Data Usage breakdown
   3. Protected Apps selection screen
   4. Airtime and Data purchase screen
   5. Subscription Plans and History screen
 Short Description (maximum 80 characters):
-  Block ads, stop background data waste, and buy airtime and data easily.
+  Stop background data waste, monitor app usage, and buy airtime and data.
 Full Description (up to 4,000 characters):
-  Describe ad blocking, Protected Apps, app usage monitoring, wallet top ups, airtime/data purchases, and referral rewards.
+  Describe Background Data Firewall, Protected Apps, app usage monitoring, Google Play subscriptions, wallet top ups, airtime/data purchases, and referral rewards.
 Support Email Address: Your official support email.
 
 
-6. HOW TO BUILD A NEW .AAB FOR FUTURE UPDATES
+7. HOW TO BUILD A NEW .AAB FOR FUTURE UPDATES
 
 1. Open c:\Users\user\Pictures\dataapp\android-lite\AndroidManifest.xml and increment versionCode and versionName.
-2. Open a terminal in c:\Users\user\Pictures\dataapp\android-lite and run: build-aab.bat
-3. Upload the newly generated file at c:\Users\user\Pictures\dataapp\android-lite\out\datasaver-release.aab to Google Play Console.
+2. Update --version-code and --version-name in c:\Users\user\Pictures\dataapp\android-lite\build-aab.bat.
+3. Open a terminal in c:\Users\user\Pictures\dataapp\android-lite and run: build-aab.bat
+4. Upload the generated file at c:\Users\user\Pictures\dataapp\android-lite\out\datasaver-release.aab to Google Play Console.
