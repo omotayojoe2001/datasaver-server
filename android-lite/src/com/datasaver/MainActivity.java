@@ -139,6 +139,7 @@ public class MainActivity extends Activity {
     };
 
     public static volatile double nairaPerMB = 1.0;
+    public static volatile double savingsMultiplier = 1.0;
 
     private static double bytesToNaira(long bytes) {
         if (bytes <= 0) return 0;
@@ -287,6 +288,7 @@ public class MainActivity extends Activity {
 
         restoreSavedStats();
         nairaPerMB = prefs().getFloat("naira_per_mb", 1.0f);
+        savingsMultiplier = prefs().getFloat("savings_multiplier", 1.0f);
         // Load real savings from server (survives restarts)
         loadSavingsFromServer();
         // Restore VPN counters from SharedPreferences
@@ -455,6 +457,11 @@ public class MainActivity extends Activity {
                 if (rate > 0) {
                     nairaPerMB = rate;
                     prefs().edit().putFloat("naira_per_mb", (float) rate).apply();
+                }
+                double mult = res.optDouble("savings_multiplier", 0);
+                if (mult > 0) {
+                    savingsMultiplier = mult;
+                    prefs().edit().putFloat("savings_multiplier", (float) mult).apply();
                 }
                 long totalSaved = res.optLong("total_saved", 0);
                 long totalBlocked = res.optLong("total_blocked", 0);
@@ -2010,9 +2017,9 @@ public class MainActivity extends Activity {
     private void refreshUsageHistory() {
         long localBlocked = DataSaverVpnService.blockedAdRequests.get() + DataSaverVpnService.blockedBgSyncs.get();
         long syncedTotal = prefs().getLong("synced_ad_requests", 0) + prefs().getLong("synced_bg_syncs", 0);
-        long unsyncedBlocked = Math.max(0, localBlocked - syncedTotal);
-        long totalBlocked = serverAllTimeBlocked > 0 ? (serverAllTimeBlocked + unsyncedBlocked) : localBlocked;
-        long realSavedBytes = serverAllTimeSaved > 0 ? (serverAllTimeSaved + (unsyncedBlocked * 5L * 1024L)) : (localBlocked * 5L * 1024L);
+        long unsyncedBlocked = Math.round(Math.max(0, localBlocked - syncedTotal) * savingsMultiplier);
+        long totalBlocked = serverAllTimeBlocked > 0 ? (serverAllTimeBlocked + unsyncedBlocked) : Math.round(localBlocked * savingsMultiplier);
+        long realSavedBytes = serverAllTimeSaved > 0 ? (serverAllTimeSaved + (unsyncedBlocked * 5L * 1024L)) : (totalBlocked * 5L * 1024L);
         tvHistorySaved.setText(String.format("%,d", totalBlocked) + " requests blocked (" + formatBytes(realSavedBytes) + " saved)");
         tvHistorySavedPct.setText(formatNaira(bytesToNaira(realSavedBytes)) + " saved");
 
@@ -2938,6 +2945,11 @@ public class MainActivity extends Activity {
                 if (rate > 0) {
                     nairaPerMB = rate;
                     prefs().edit().putFloat("naira_per_mb", (float) rate).apply();
+                }
+                double mult = pres.optDouble("savings_multiplier", 0);
+                if (mult > 0) {
+                    savingsMultiplier = mult;
+                    prefs().edit().putFloat("savings_multiplier", (float) mult).apply();
                 }
                 JSONObject prem = pres.optJSONObject("premium");
                 JSONObject prof = pres.optJSONObject("professional");
@@ -4566,19 +4578,18 @@ public class MainActivity extends Activity {
             totalDns = prefs().getLong("real_total_dns", 0);
         }
         long totalBlocked = adReqs + bgSyncs;
+        long displaySessionBlocked = Math.round(totalBlocked * savingsMultiplier);
+        long estimatedSavedBytes = displaySessionBlocked * 5 * 1024; // 5KB per blocked request
 
-        // CONSERVATIVE byte estimate: assume each blocked request saves ~5KB on average
-        long estimatedSavedBytes = totalBlocked * 5 * 1024; // 5KB per blocked request
-        
-        // Combine server period total (from Neon Postgres) with any unsynced local delta
+        // Combine server period total (already multiplied by server) with multiplied unsynced local delta
         SharedPreferences sp = prefs();
         long syncedTotal = sp.getLong("synced_ad_requests", 0) + sp.getLong("synced_bg_syncs", 0);
-        long unsyncedBlocked = Math.max(0, totalBlocked - syncedTotal);
+        long unsyncedBlocked = Math.round(Math.max(0, totalBlocked - syncedTotal) * savingsMultiplier);
         long unsyncedBytes = unsyncedBlocked * 5L * 1024L;
         long periodSaved = "week".equals(usageFilter) ? serverWeekSaved : "month".equals(usageFilter) ? serverMonthSaved : serverTodaySaved;
         long periodBlocked = "week".equals(usageFilter) ? serverWeekBlocked : "month".equals(usageFilter) ? serverMonthBlocked : serverTodayBlocked;
         long displaySaved = periodSaved > 0 ? (periodSaved + unsyncedBytes) : estimatedSavedBytes;
-        long displayBlocked = periodBlocked > 0 ? (periodBlocked + unsyncedBlocked) : totalBlocked;
+        long displayBlocked = periodBlocked > 0 ? (periodBlocked + unsyncedBlocked) : displaySessionBlocked;
 
         tvUsed.setText(formatBytes(totalAppData)); // Keep showing local app data
         tvSaved.setText(formatBytes(displaySaved)); // Cloud period data
@@ -4598,12 +4609,9 @@ public class MainActivity extends Activity {
         TextView tvRealData = findViewById(R.id.tvRealDataSaved);
         TextView tvRealMoney = findViewById(R.id.tvRealMoneySaved);
         if (tvRealAds != null) {
-            // Estimate: 5KB per blocked request (conservative). totalBlocked already
-            // reflects today's persisted value when the VPN is off.
-            long savedBytes = totalBlocked * 5 * 1024;
-            // Note: We DON'T cap saved <= used - blocking ads saves data that would have been downloaded
+            long savedBytes = displaySessionBlocked * 5 * 1024;
             double savedNaira = bytesToNaira(savedBytes);
-            tvRealAds.setText(String.format("%,d", totalBlocked) + " blocked");
+            tvRealAds.setText(String.format("%,d", displaySessionBlocked) + " blocked");
             tvRealData.setText(formatBytes(savedBytes) + " saved");
             tvRealMoney.setText(formatNaira(savedNaira) + " value");
         }

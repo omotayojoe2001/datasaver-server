@@ -376,7 +376,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Today Used"
+                            android:text="Device Used (24h)"
                             android:textSize="10sp"
                             android:textColor="#999999" />
                     </LinearLayout>
@@ -397,7 +397,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Today Saved"
+                            android:text="Total Saved"
                             android:textSize="10sp"
                             android:textColor="#999999" />
                         <TextView
@@ -426,7 +426,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Today Efficiency"
+                            android:text="Blocked Requests"
                             android:textSize="10sp"
                             android:textColor="#999999" />
                     </LinearLayout>

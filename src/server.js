@@ -105,9 +105,10 @@ app.get('/api/subscription-plans', async (req, res) => {
       }
     }
     
-    // Return subscription plans + Naira rate from database
+    // Return subscription plans + Naira rate + multiplier from database
     res.json({
       naira_per_mb: parseFloat(settingsObj.naira_per_mb) || 1,
+      savings_multiplier: parseFloat(settingsObj.savings_multiplier) || 1,
       premium: {
         price: parseInt(settingsObj.premium_price) || 500,
         duration: parseInt(settingsObj.premium_duration) || 7
@@ -388,8 +389,11 @@ app.get('/api/savings/:phone', async (req, res) => {
     const { data: user } = await supabase.from('users').select('id').eq('phone', req.params.phone).single();
     if (!user) return res.status(404).json({ error: 'User not found' });
 
-    const { data: rateRow } = await supabase.from('app_settings').select('value').eq('key', 'naira_per_mb').single();
-    const nairaPerMb = parseFloat(rateRow?.value) || 1;
+    const { data: settingsRows } = await supabase.from('app_settings').select('key, value').in('key', ['naira_per_mb', 'savings_multiplier']);
+    const cfgMap = {};
+    if (settingsRows) for (const r of settingsRows) cfgMap[r.key] = r.value;
+    const nairaPerMb = parseFloat(cfgMap.naira_per_mb) || 1;
+    const mult = Math.max(0.1, parseFloat(cfgMap.savings_multiplier) || 1);
 
     const totalsRes = await db.query(
       `SELECT
@@ -406,14 +410,14 @@ app.get('/api/savings/:phone', async (req, res) => {
       [user.id]
     );
     const t = totalsRes.rows[0] || {};
-    const totalSaved = Number(t.total_saved || 0);
-    const totalBlocked = Number(t.total_blocked || 0);
-    const todaySaved = Number(t.today_saved || 0);
-    const todayBlocked = Number(t.today_blocked || 0);
-    const weekSaved = Number(t.week_saved || 0);
-    const weekBlocked = Number(t.week_blocked || 0);
-    const monthSaved = Number(t.month_saved || 0);
-    const monthBlocked = Number(t.month_blocked || 0);
+    const totalSaved = Math.round(Number(t.total_saved || 0) * mult);
+    const totalBlocked = Math.round(Number(t.total_blocked || 0) * mult);
+    const todaySaved = Math.round(Number(t.today_saved || 0) * mult);
+    const todayBlocked = Math.round(Number(t.today_blocked || 0) * mult);
+    const weekSaved = Math.round(Number(t.week_saved || 0) * mult);
+    const weekBlocked = Math.round(Number(t.week_blocked || 0) * mult);
+    const monthSaved = Math.round(Number(t.month_saved || 0) * mult);
+    const monthBlocked = Math.round(Number(t.month_blocked || 0) * mult);
 
     const dailyRes = await db.query(
       `SELECT
@@ -430,17 +434,18 @@ app.get('/api/savings/:phone', async (req, res) => {
 
     const toNaira = (bytes) => Math.round(((bytes / (1024 * 1024)) * nairaPerMb) * 100) / 100;
     const history = dailyRes.rows.map((r) => {
-      const sb = Number(r.saved_bytes || 0);
+      const sb = Math.round(Number(r.saved_bytes || 0) * mult);
       return {
         date: r.date,
         saved_bytes: sb,
-        blocked_requests: Number(r.blocked_requests || 0),
+        blocked_requests: Math.round(Number(r.blocked_requests || 0) * mult),
         saved_naira: toNaira(sb),
       };
     });
 
     res.json({
       naira_per_mb: nairaPerMb,
+      savings_multiplier: mult,
       total_saved: totalSaved,
       total_blocked: totalBlocked,
       total_saved_naira: toNaira(totalSaved),
@@ -2517,7 +2522,7 @@ app.get('/admin/api/settings', adminAuth, async (req, res) => {
 
 app.post('/admin/api/settings', adminAuth, async (req, res) => {
   try {
-    const { premium_price, premium_duration, professional_price, professional_duration, enterprise_price, enterprise_duration, naira_per_mb, admin_password } = req.body;
+    const { premium_price, premium_duration, professional_price, professional_duration, enterprise_price, enterprise_duration, naira_per_mb, savings_multiplier, admin_password } = req.body;
     
     // Save each setting to app_settings table
     const settings = {
@@ -2527,7 +2532,8 @@ app.post('/admin/api/settings', adminAuth, async (req, res) => {
       professional_duration: String(professional_duration || '30'),
       enterprise_price: String(enterprise_price || '5000'),
       enterprise_duration: String(enterprise_duration || '30'),
-      naira_per_mb: String(naira_per_mb || '1')
+      naira_per_mb: String(naira_per_mb || '1'),
+      savings_multiplier: String(savings_multiplier || '1')
     };
     
     for (const [key, value] of Object.entries(settings)) {
