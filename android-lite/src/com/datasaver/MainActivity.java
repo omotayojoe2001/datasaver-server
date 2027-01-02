@@ -140,6 +140,22 @@ public class MainActivity extends Activity {
 
     public static volatile double nairaPerMB = 1.0;
     public static volatile double savingsMultiplier = 1.0;
+    private long smoothSessionBlocked = -1;
+    private final Runnable smoothCounterRunnable = new Runnable() {
+        @Override
+        public void run() {
+            long target = Math.round((DataSaverVpnService.blockedAdRequests.get() + DataSaverVpnService.blockedBgSyncs.get()) * savingsMultiplier);
+            if (smoothSessionBlocked < 0 || target < smoothSessionBlocked) {
+                smoothSessionBlocked = target;
+            } else if (smoothSessionBlocked < target) {
+                long step = Math.max(1, (target - smoothSessionBlocked) / 4);
+                smoothSessionBlocked = Math.min(target, smoothSessionBlocked + step);
+                updateSummaryLocal();
+                handler.postDelayed(this, 350);
+                return;
+            }
+        }
+    };
 
     private static double bytesToNaira(long bytes) {
         if (bytes <= 0) return 0;
@@ -4578,7 +4594,14 @@ public class MainActivity extends Activity {
             totalDns = prefs().getLong("real_total_dns", 0);
         }
         long totalBlocked = adReqs + bgSyncs;
-        long displaySessionBlocked = Math.round(totalBlocked * savingsMultiplier);
+        long targetSessionBlocked = Math.round(totalBlocked * savingsMultiplier);
+        if (smoothSessionBlocked < 0 || targetSessionBlocked < smoothSessionBlocked) {
+            smoothSessionBlocked = targetSessionBlocked;
+        } else if (smoothSessionBlocked < targetSessionBlocked) {
+            handler.removeCallbacks(smoothCounterRunnable);
+            handler.postDelayed(smoothCounterRunnable, 350);
+        }
+        long displaySessionBlocked = smoothSessionBlocked;
         long estimatedSavedBytes = displaySessionBlocked * 5 * 1024; // 5KB per blocked request
 
         // Combine server period total (already multiplied by server) with multiplied unsynced local delta
