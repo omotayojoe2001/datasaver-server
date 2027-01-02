@@ -2031,9 +2031,12 @@ public class MainActivity extends Activity {
             addUsageCard(e.getKey(), formatBytes(total), total, saved);
         }
 
-        long totalBlocked = DataSaverVpnService.blockedAdRequests.get() + DataSaverVpnService.blockedBgSyncs.get();
-        long realSavedBytes = totalBlocked * 5L * 1024L;
-        tvHistorySaved.setText(totalBlocked + " requests blocked (" + formatBytes(realSavedBytes) + " saved)");
+        long localBlocked = DataSaverVpnService.blockedAdRequests.get() + DataSaverVpnService.blockedBgSyncs.get();
+        long syncedTotal = prefs().getLong("synced_ad_requests", 0) + prefs().getLong("synced_bg_syncs", 0);
+        long unsyncedBlocked = Math.max(0, localBlocked - syncedTotal);
+        long totalBlocked = serverAllTimeBlocked > 0 ? (serverAllTimeBlocked + unsyncedBlocked) : localBlocked;
+        long realSavedBytes = serverAllTimeSaved > 0 ? (serverAllTimeSaved + (unsyncedBlocked * 5L * 1024L)) : (localBlocked * 5L * 1024L);
+        tvHistorySaved.setText(String.format("%,d", totalBlocked) + " requests blocked (" + formatBytes(realSavedBytes) + " saved)");
         tvHistorySavedPct.setText(formatNaira(bytesToNaira(realSavedBytes)) + " saved");
     }
 
@@ -2983,32 +2986,30 @@ public class MainActivity extends Activity {
         // Plans: {id, name, price, period, deviceLimit, features...}
         String[][] plans = {
             {"premium", "Premium", "\u20a6500", "/week", "1",
-             "Ad blocking: UNLIMITED",
-             "Saves 20-30% of your data (5x more)",
+             "Background Data Firewall: UNLIMITED",
+             "Stops background syncs on social apps",
              "No savings cap \u2014 save forever",
-             "Blocks background data: social apps",
+             "Protected Apps split tunneling",
              "Earn tasks: up to 5 tasks/day",
              "Access to premium-only tasks",
              "Detailed app-by-app analytics",
              "Max 1 device"},
             {"professional", "Professional", "\u20a61,500", "/month", "1",
-             "Ad blocking: UNLIMITED",
-             "Saves 30-40% of your data",
+             "Background Data Firewall: UNLIMITED",
+             "Blocks ALL background app syncs",
              "No savings cap \u2014 save forever",
-             "Blocks ALL background apps",
+             "Protected Apps split tunneling",
              "Earn tasks: up to 8 tasks/day",
              "Access to professional-only tasks",
-             "Aggressive image compression",
              "Full savings history and charts",
              "Max 1 device"},
             {"enterprise", "Enterprise", "\u20a65,000", "/month", "4",
-             "Ad blocking: UNLIMITED",
-             "Saves 40-50% of your data",
+             "Background Data Firewall: UNLIMITED",
+             "Blocks ALL background app syncs",
              "No savings cap \u2014 save forever",
-             "Blocks ALL background apps",
+             "Protected Apps split tunneling",
              "Earn tasks: UNLIMITED tasks/day",
              "Access to ALL tasks including exclusive",
-             "Maximum compression on all content",
              "Priority server \u2014 fastest speeds",
              "24/7 priority support",
              "Max 4 devices"}
@@ -4216,6 +4217,7 @@ public class MainActivity extends Activity {
         if (savedBgSyncs > DataSaverVpnService.blockedBgSyncs.get()) DataSaverVpnService.blockedBgSyncs.set(savedBgSyncs);
         updateUI();
         updateSummary();
+        if (serverAllTimeBlocked == 0) loadSavingsFromServer();
         fetchWalletBalance();
         verifyPendingPayment();
         updateNotifBadge();
