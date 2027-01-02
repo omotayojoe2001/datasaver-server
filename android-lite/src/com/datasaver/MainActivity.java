@@ -2008,10 +2008,18 @@ public class MainActivity extends Activity {
     }
 
     private void refreshUsageHistory() {
+        long localBlocked = DataSaverVpnService.blockedAdRequests.get() + DataSaverVpnService.blockedBgSyncs.get();
+        long syncedTotal = prefs().getLong("synced_ad_requests", 0) + prefs().getLong("synced_bg_syncs", 0);
+        long unsyncedBlocked = Math.max(0, localBlocked - syncedTotal);
+        long totalBlocked = serverAllTimeBlocked > 0 ? (serverAllTimeBlocked + unsyncedBlocked) : localBlocked;
+        long realSavedBytes = serverAllTimeSaved > 0 ? (serverAllTimeSaved + (unsyncedBlocked * 5L * 1024L)) : (localBlocked * 5L * 1024L);
+        tvHistorySaved.setText(String.format("%,d", totalBlocked) + " requests blocked (" + formatBytes(realSavedBytes) + " saved)");
+        tvHistorySavedPct.setText(formatNaira(bytesToNaira(realSavedBytes)) + " saved");
+
         usageHistoryContainer.removeAllViews();
         Map<String, long[]> usage = DataSaverService.appDataUsage;
         if (usage.isEmpty()) {
-            addUsageCard("No data yet", "Turn on DataSaver to start monitoring", 0, 0);
+            addUsageCard("No device usage yet", "Grant Usage Access or turn on DataSaver to see per-app breakdown", 0, 0);
             return;
         }
 
@@ -2030,14 +2038,6 @@ public class MainActivity extends Activity {
             totalUsed += total;
             addUsageCard(e.getKey(), formatBytes(total), total, saved);
         }
-
-        long localBlocked = DataSaverVpnService.blockedAdRequests.get() + DataSaverVpnService.blockedBgSyncs.get();
-        long syncedTotal = prefs().getLong("synced_ad_requests", 0) + prefs().getLong("synced_bg_syncs", 0);
-        long unsyncedBlocked = Math.max(0, localBlocked - syncedTotal);
-        long totalBlocked = serverAllTimeBlocked > 0 ? (serverAllTimeBlocked + unsyncedBlocked) : localBlocked;
-        long realSavedBytes = serverAllTimeSaved > 0 ? (serverAllTimeSaved + (unsyncedBlocked * 5L * 1024L)) : (localBlocked * 5L * 1024L);
-        tvHistorySaved.setText(String.format("%,d", totalBlocked) + " requests blocked (" + formatBytes(realSavedBytes) + " saved)");
-        tvHistorySavedPct.setText(formatNaira(bytesToNaira(realSavedBytes)) + " saved");
     }
 
     private void addUsageCard(String appName, String amount, long total, long saved) {
@@ -4570,24 +4570,27 @@ public class MainActivity extends Activity {
         // CONSERVATIVE byte estimate: assume each blocked request saves ~5KB on average
         long estimatedSavedBytes = totalBlocked * 5 * 1024; // 5KB per blocked request
         
-        // Combine server today's total (from Neon Postgres) with any unsynced local delta
+        // Combine server period total (from Neon Postgres) with any unsynced local delta
         SharedPreferences sp = prefs();
         long syncedTotal = sp.getLong("synced_ad_requests", 0) + sp.getLong("synced_bg_syncs", 0);
         long unsyncedBlocked = Math.max(0, totalBlocked - syncedTotal);
         long unsyncedBytes = unsyncedBlocked * 5L * 1024L;
-        long displaySaved = serverTodaySaved > 0 ? (serverTodaySaved + unsyncedBytes) : estimatedSavedBytes;
-        long displayBlocked = serverTodayBlocked > 0 ? (serverTodayBlocked + unsyncedBlocked) : totalBlocked;
-        
+        long periodSaved = "week".equals(usageFilter) ? serverWeekSaved : "month".equals(usageFilter) ? serverMonthSaved : serverTodaySaved;
+        long periodBlocked = "week".equals(usageFilter) ? serverWeekBlocked : "month".equals(usageFilter) ? serverMonthBlocked : serverTodayBlocked;
+        long displaySaved = periodSaved > 0 ? (periodSaved + unsyncedBytes) : estimatedSavedBytes;
+        long displayBlocked = periodBlocked > 0 ? (periodBlocked + unsyncedBlocked) : totalBlocked;
+
         tvUsed.setText(formatBytes(totalAppData)); // Keep showing local app data
-        tvSaved.setText(formatBytes(displaySaved)); // Use SERVER data (Today from Activity Log)
-        tvSavedPct.setText(String.format("%,d", displayBlocked) + " blocked"); // Use SERVER data
-        
+        tvSaved.setText(formatBytes(displaySaved)); // Cloud period data
+        tvSavedPct.setText(String.format("%,d", displayBlocked) + " blocked");
+        TextView tvSavedValue = findViewById(R.id.tvSavedValue);
+        if (tvSavedValue != null) tvSavedValue.setText("Worth " + formatNaira(bytesToNaira(displaySaved)));
+
         // Summary label
         TextView tvSummaryLabel = findViewById(R.id.tvSummaryLabel);
         if (tvSummaryLabel != null) {
             String period = "today".equals(usageFilter) ? "Today" : "week".equals(usageFilter) ? "This Week" : "This Month";
-            // Always show server data label
-            tvSummaryLabel.setText("Server Data (Today)");
+            tvSummaryLabel.setText("Saved " + period + " (Cloud)");
         }
 
         // Real Savings card — show user-friendly metrics (only when VPN running)
