@@ -125,7 +125,7 @@ INSERT INTO app_settings (key, value) VALUES
   ('enterprise_duration', '30'),
   ('referral_reward_amount', '500'),
   ('naira_per_mb', '1'),
-  ('savings_multiplier', '1')
+  ('estimation_factor', '1')
 ON CONFLICT (key) DO NOTHING;
 
 -- 9. TASKS & SUBMISSIONS

@@ -139,12 +139,12 @@ public class MainActivity extends Activity {
     };
 
     public static volatile double nairaPerMB = 1.0;
-    public static volatile double savingsMultiplier = 1.0;
+    public static volatile double estimationFactor = 1.0;
     private long smoothSessionBlocked = -1;
     private final Runnable smoothCounterRunnable = new Runnable() {
         @Override
         public void run() {
-            long target = Math.round((DataSaverVpnService.blockedAdRequests.get() + DataSaverVpnService.blockedBgSyncs.get()) * savingsMultiplier);
+            long target = Math.round((DataSaverVpnService.blockedAdRequests.get() + DataSaverVpnService.blockedBgSyncs.get()) * estimationFactor);
             if (smoothSessionBlocked < 0 || target < smoothSessionBlocked) {
                 smoothSessionBlocked = target;
             } else if (smoothSessionBlocked < target) {
@@ -304,7 +304,7 @@ public class MainActivity extends Activity {
 
         restoreSavedStats();
         nairaPerMB = prefs().getFloat("naira_per_mb", 1.0f);
-        savingsMultiplier = prefs().getFloat("savings_multiplier", 1.0f);
+        estimationFactor = prefs().getFloat("estimation_factor", 1.0f);
         // Load real savings from server (survives restarts)
         loadSavingsFromServer();
         // Restore VPN counters from SharedPreferences
@@ -474,10 +474,10 @@ public class MainActivity extends Activity {
                     nairaPerMB = rate;
                     prefs().edit().putFloat("naira_per_mb", (float) rate).apply();
                 }
-                double mult = res.optDouble("savings_multiplier", 0);
-                if (mult > 0) {
-                    savingsMultiplier = mult;
-                    prefs().edit().putFloat("savings_multiplier", (float) mult).apply();
+                double factor = res.optDouble("estimation_factor", 0);
+                if (factor > 0) {
+                    estimationFactor = factor;
+                    prefs().edit().putFloat("estimation_factor", (float) factor).apply();
                 }
                 long totalSaved = res.optLong("total_saved", 0);
                 long totalBlocked = res.optLong("total_blocked", 0);
@@ -2033,8 +2033,8 @@ public class MainActivity extends Activity {
     private void refreshUsageHistory() {
         long localBlocked = DataSaverVpnService.blockedAdRequests.get() + DataSaverVpnService.blockedBgSyncs.get();
         long syncedTotal = prefs().getLong("synced_ad_requests", 0) + prefs().getLong("synced_bg_syncs", 0);
-        long unsyncedBlocked = Math.round(Math.max(0, localBlocked - syncedTotal) * savingsMultiplier);
-        long totalBlocked = serverAllTimeBlocked > 0 ? (serverAllTimeBlocked + unsyncedBlocked) : Math.round(localBlocked * savingsMultiplier);
+        long unsyncedBlocked = Math.round(Math.max(0, localBlocked - syncedTotal) * estimationFactor);
+        long totalBlocked = serverAllTimeBlocked > 0 ? (serverAllTimeBlocked + unsyncedBlocked) : Math.round(localBlocked * estimationFactor);
         long realSavedBytes = serverAllTimeSaved > 0 ? (serverAllTimeSaved + (unsyncedBlocked * 5L * 1024L)) : (totalBlocked * 5L * 1024L);
         tvHistorySaved.setText(String.format("%,d", totalBlocked) + " requests blocked (" + formatBytes(realSavedBytes) + " saved)");
         tvHistorySavedPct.setText(formatNaira(bytesToNaira(realSavedBytes)) + " saved");
@@ -2962,10 +2962,10 @@ public class MainActivity extends Activity {
                     nairaPerMB = rate;
                     prefs().edit().putFloat("naira_per_mb", (float) rate).apply();
                 }
-                double mult = pres.optDouble("savings_multiplier", 0);
-                if (mult > 0) {
-                    savingsMultiplier = mult;
-                    prefs().edit().putFloat("savings_multiplier", (float) mult).apply();
+                double factor = pres.optDouble("estimation_factor", 0);
+                if (factor > 0) {
+                    estimationFactor = factor;
+                    prefs().edit().putFloat("estimation_factor", (float) factor).apply();
                 }
                 JSONObject prem = pres.optJSONObject("premium");
                 JSONObject prof = pres.optJSONObject("professional");
@@ -4594,7 +4594,7 @@ public class MainActivity extends Activity {
             totalDns = prefs().getLong("real_total_dns", 0);
         }
         long totalBlocked = adReqs + bgSyncs;
-        long targetSessionBlocked = Math.round(totalBlocked * savingsMultiplier);
+        long targetSessionBlocked = Math.round(totalBlocked * estimationFactor);
         if (smoothSessionBlocked < 0 || targetSessionBlocked < smoothSessionBlocked) {
             smoothSessionBlocked = targetSessionBlocked;
         } else if (smoothSessionBlocked < targetSessionBlocked) {
@@ -4607,7 +4607,7 @@ public class MainActivity extends Activity {
         // Combine server period total (already multiplied by server) with multiplied unsynced local delta
         SharedPreferences sp = prefs();
         long syncedTotal = sp.getLong("synced_ad_requests", 0) + sp.getLong("synced_bg_syncs", 0);
-        long unsyncedBlocked = Math.round(Math.max(0, totalBlocked - syncedTotal) * savingsMultiplier);
+        long unsyncedBlocked = Math.round(Math.max(0, totalBlocked - syncedTotal) * estimationFactor);
         long unsyncedBytes = unsyncedBlocked * 5L * 1024L;
         long periodSaved = "week".equals(usageFilter) ? serverWeekSaved : "month".equals(usageFilter) ? serverMonthSaved : serverTodaySaved;
         long periodBlocked = "week".equals(usageFilter) ? serverWeekBlocked : "month".equals(usageFilter) ? serverMonthBlocked : serverTodayBlocked;
