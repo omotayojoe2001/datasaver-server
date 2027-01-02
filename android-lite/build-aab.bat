@@ -12,6 +12,7 @@ set GEN=%PROJECT%\gen
 set BIN=%PROJECT%\bin
 set OUT=%PROJECT%\out
 set BUNDLETOOL=%PROJECT%\tools\bundletool.jar
+set BILLING_JAR=%PROJECT%\libs\billing-extracted\classes.jar
 set KEYSTORE=%PROJECT%\release.keystore
 set KEY_ALIAS=datasaver-release
 set KEY_PASS=AcornDataSaver2026
@@ -47,14 +48,14 @@ if errorlevel 1 (
 )
 
 echo [3/7] Linking proto-format APK and R.java...
-"%BUILD_TOOLS%\aapt2.exe" link --proto-format -o "%BIN%\base-proto.apk" -I "%PLATFORM%" --manifest "%PROJECT%\AndroidManifest.xml" --min-sdk-version 21 --target-sdk-version 36 --version-code 4 --version-name 1.3.0 --java "%GEN%" -R "%BIN%\res.zip" --auto-add-overlay
+"%BUILD_TOOLS%\aapt2.exe" link --proto-format -o "%BIN%\base-proto.apk" -I "%PLATFORM%" --manifest "%PROJECT%\AndroidManifest.xml" --min-sdk-version 21 --target-sdk-version 36 --version-code 5 --version-name 1.4.0 --java "%GEN%" -R "%BIN%\res.zip" --auto-add-overlay
 if errorlevel 1 (
     echo ERROR: aapt2 link failed
     exit /b 1
 )
 
 echo [4/7] Compiling Java...
-javac -source 1.8 -target 1.8 -classpath "%PLATFORM%" -d "%BIN%\classes" "%SRC%\com\datasaver\MainActivity.java" "%SRC%\com\datasaver\DataSaverService.java" "%SRC%\com\datasaver\DataSaverVpnService.java" "%SRC%\com\datasaver\BootReceiver.java" "%SRC%\com\datasaver\NotificationReceiver.java" "%SRC%\com\datasaver\NotificationPollService.java" "%SRC%\com\datasaver\NotificationsActivity.java" "%GEN%\com\datasaver\R.java"
+javac -source 1.8 -target 1.8 -classpath "%PLATFORM%;%BILLING_JAR%" -d "%BIN%\classes" "%SRC%\com\datasaver\MainActivity.java" "%SRC%\com\datasaver\DataSaverService.java" "%SRC%\com\datasaver\DataSaverVpnService.java" "%SRC%\com\datasaver\BootReceiver.java" "%SRC%\com\datasaver\NotificationReceiver.java" "%SRC%\com\datasaver\NotificationPollService.java" "%SRC%\com\datasaver\NotificationsActivity.java" "%GEN%\com\datasaver\R.java"
 if errorlevel 1 (
     echo ERROR: javac failed
     exit /b 1
@@ -63,7 +64,7 @@ if errorlevel 1 (
 echo [5/7] Converting to DEX...
 set CLASSFILES=
 for %%f in ("%BIN%\classes\com\datasaver\*.class") do set CLASSFILES=!CLASSFILES! "%%f"
-call "%BUILD_TOOLS%\d8.bat" --release --output "%BIN%\module\dex" --lib "%PLATFORM%" %CLASSFILES%
+call "%BUILD_TOOLS%\d8.bat" --release --output "%BIN%\module\dex" --lib "%PLATFORM%" %CLASSFILES% "%BILLING_JAR%"
 if errorlevel 1 (
     echo ERROR: d8 failed
     exit /b 1

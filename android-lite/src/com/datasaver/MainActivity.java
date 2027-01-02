@@ -57,6 +57,17 @@ import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import com.android.billingclient.api.AcknowledgePurchaseParams;
+import com.android.billingclient.api.BillingClient;
+import com.android.billingclient.api.BillingClientStateListener;
+import com.android.billingclient.api.BillingFlowParams;
+import com.android.billingclient.api.BillingResult;
+import com.android.billingclient.api.PendingPurchasesParams;
+import com.android.billingclient.api.ProductDetails;
+import com.android.billingclient.api.Purchase;
+import com.android.billingclient.api.PurchasesUpdatedListener;
+import com.android.billingclient.api.QueryProductDetailsParams;
+
 public class MainActivity extends Activity {
 
     private Button btnConnect;
@@ -295,6 +306,7 @@ public class MainActivity extends Activity {
         initFingerprintLogin();
         initEarnTab();
         initNotificationBell();
+        initGooglePlayBilling();
 
         // Handle notification open intent
         if (getIntent() != null && getIntent().getBooleanExtra("open_notifications", false)) {
@@ -3052,10 +3064,10 @@ public class MainActivity extends Activity {
             priceCol.setOrientation(LinearLayout.VERTICAL);
             priceCol.setGravity(Gravity.RIGHT);
             TextView tvPrice = new TextView(this);
-            tvPrice.setText("FREE");
-            tvPrice.setTextSize(16);
+            tvPrice.setText(price + period);
+            tvPrice.setTextSize(18);
             tvPrice.setTypeface(null, Typeface.BOLD);
-            tvPrice.setTextColor(0xFF2E7D32);
+            tvPrice.setTextColor(0xFFC62828);
             priceCol.addView(tvPrice);
             titleRow.addView(priceCol);
             card.addView(titleRow);
@@ -3107,14 +3119,169 @@ public class MainActivity extends Activity {
                 btn.setEnabled(false);
             } else {
                 String btnPrice = price + period;
-                btn.setText("INCLUDED FREE");
-                btn.setTextColor(0xFF2E7D32);
-                btn.setBackground(getResources().getDrawable(R.drawable.btn_blue_rounded));
-                btn.setOnClickListener(v -> Toast.makeText(this, "Background Data Saver is free for all users in this edition.", Toast.LENGTH_SHORT).show());
+                btn.setText("SUBSCRIBE - " + btnPrice);
+                btn.setTextColor(0xFFFFFFFF);
+                btn.setBackground(getResources().getDrawable(R.drawable.btn_rounded));
+                btn.setOnClickListener(v -> subscribeWithGooglePlay(planId, planName));
             }
             card.addView(btn);
             container.addView(card);
         }
+    }
+
+    private BillingClient billingClient;
+    private String pendingGooglePlayPlanId = "premium";
+
+    private String playProductIdForPlan(String planId) {
+        if ("professional".equals(planId)) return "datasaver_professional";
+        if ("enterprise".equals(planId)) return "datasaver_enterprise";
+        return "datasaver_premium";
+    }
+
+    private String planForPlayProductId(String productId) {
+        if ("datasaver_professional".equals(productId)) return "professional";
+        if ("datasaver_enterprise".equals(productId)) return "enterprise";
+        return "premium";
+    }
+
+    private void initGooglePlayBilling() {
+        try {
+            billingClient = BillingClient.newBuilder(this)
+                .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
+                .setListener((billingResult, purchases) -> {
+                    if (billingResult.getResponseCode() == BillingClient.BillingResponseCode.OK && purchases != null) {
+                        for (Purchase p : purchases) {
+                            if (p.getPurchaseState() == Purchase.PurchaseState.PURCHASED) {
+                                acknowledgeAndActivatePlayPurchase(p);
+                            }
+                        }
+                    } else if (billingResult.getResponseCode() != BillingClient.BillingResponseCode.USER_CANCELED) {
+                        handler.post(() -> Toast.makeText(this, "Google Play Billing: " + billingResult.getDebugMessage(), Toast.LENGTH_LONG).show());
+                    }
+                })
+                .build();
+            billingClient.startConnection(new BillingClientStateListener() {
+                @Override
+                public void onBillingSetupFinished(BillingResult billingResult) {}
+                @Override
+                public void onBillingServiceDisconnected() {}
+            });
+        } catch (Exception e) {
+            android.util.Log.e("DataSaver", "Billing init error: " + e.getMessage());
+        }
+    }
+
+    private void subscribeWithGooglePlay(String planId, String planName) {
+        String phone = prefs().getString("phone", "");
+        if (phone.isEmpty()) {
+            Toast.makeText(this, "Please login first", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (billingClient == null) initGooglePlayBilling();
+        pendingGooglePlayPlanId = planId;
+        final String productId = playProductIdForPlan(planId);
+
+        if (!billingClient.isReady()) {
+            Toast.makeText(this, "Connecting to Google Play...", Toast.LENGTH_SHORT).show();
+            billingClient.startConnection(new BillingClientStateListener() {
+                @Override
+                public void onBillingSetupFinished(BillingResult result) {
+                    if (result.getResponseCode() == BillingClient.BillingResponseCode.OK) {
+                        queryAndLaunchPlayBilling(productId, planName);
+                    } else {
+                        handler.post(() -> Toast.makeText(MainActivity.this, "Google Play unavailable: " + result.getDebugMessage(), Toast.LENGTH_LONG).show());
+                    }
+                }
+                @Override
+                public void onBillingServiceDisconnected() {}
+            });
+        } else {
+            queryAndLaunchPlayBilling(productId, planName);
+        }
+    }
+
+    private void queryAndLaunchPlayBilling(String productId, String planName) {
+        java.util.List<QueryProductDetailsParams.Product> productList = new ArrayList<>();
+        productList.add(QueryProductDetailsParams.Product.newBuilder()
+            .setProductId(productId)
+            .setProductType(BillingClient.ProductType.SUBS)
+            .build());
+        QueryProductDetailsParams params = QueryProductDetailsParams.newBuilder()
+            .setProductList(productList)
+            .build();
+        billingClient.queryProductDetailsAsync(params, (billingResult, productDetailsList) -> {
+            if (billingResult.getResponseCode() == BillingClient.BillingResponseCode.OK && productDetailsList != null && !productDetailsList.isEmpty()) {
+                ProductDetails details = productDetailsList.get(0);
+                BillingFlowParams.ProductDetailsParams.Builder pdBuilder = BillingFlowParams.ProductDetailsParams.newBuilder()
+                    .setProductDetails(details);
+                if (details.getSubscriptionOfferDetails() != null && !details.getSubscriptionOfferDetails().isEmpty()) {
+                    pdBuilder.setOfferToken(details.getSubscriptionOfferDetails().get(0).getOfferToken());
+                }
+                java.util.List<BillingFlowParams.ProductDetailsParams> pdParams = new ArrayList<>();
+                pdParams.add(pdBuilder.build());
+                BillingFlowParams flowParams = BillingFlowParams.newBuilder()
+                    .setProductDetailsParamsList(pdParams)
+                    .build();
+                handler.post(() -> billingClient.launchBillingFlow(MainActivity.this, flowParams));
+            } else {
+                handler.post(() -> Toast.makeText(MainActivity.this,
+                    "Plan '" + productId + "' not yet configured in Google Play Console.", Toast.LENGTH_LONG).show());
+            }
+        });
+    }
+
+    private void acknowledgeAndActivatePlayPurchase(Purchase purchase) {
+        if (!purchase.isAcknowledged()) {
+            AcknowledgePurchaseParams ackParams = AcknowledgePurchaseParams.newBuilder()
+                .setPurchaseToken(purchase.getPurchaseToken())
+                .build();
+            billingClient.acknowledgePurchase(ackParams, result -> {});
+        }
+        String phone = prefs().getString("phone", "");
+        String productId = (purchase.getProducts() != null && !purchase.getProducts().isEmpty())
+            ? purchase.getProducts().get(0) : playProductIdForPlan(pendingGooglePlayPlanId);
+        String planId = planForPlayProductId(productId);
+        if (phone.isEmpty()) return;
+
+        new Thread(() -> {
+            try {
+                URL url = new URL(SERVER_URL + "/api/google-play/subscribe");
+                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("POST");
+                conn.setRequestProperty("Content-Type", "application/json");
+                conn.setConnectTimeout(45000);
+                conn.setReadTimeout(45000);
+                conn.setDoOutput(true);
+                JSONObject body = new JSONObject();
+                body.put("phone", phone);
+                body.put("plan", planId);
+                body.put("product_id", productId);
+                body.put("purchase_token", purchase.getPurchaseToken());
+                body.put("order_id", purchase.getOrderId() != null ? purchase.getOrderId() : "");
+                OutputStream os = conn.getOutputStream();
+                os.write(body.toString().getBytes());
+                os.close();
+                int code = conn.getResponseCode();
+                BufferedReader reader = new BufferedReader(new InputStreamReader(
+                    code >= 400 ? conn.getErrorStream() : conn.getInputStream()));
+                StringBuilder sb = new StringBuilder(); String line;
+                while ((line = reader.readLine()) != null) sb.append(line);
+                reader.close();
+                JSONObject res = new JSONObject(sb.toString());
+                handler.post(() -> {
+                    if (code < 400 && res.optBoolean("success")) {
+                        currentPlan = planId;
+                        prefs().edit().putString("subscription_plan", planId).apply();
+                        Toast.makeText(MainActivity.this, res.optString("message", "Subscribed!"), Toast.LENGTH_LONG).show();
+                        loadSubscriptionPlans();
+                    } else {
+                        Toast.makeText(MainActivity.this, res.optString("error", "Activation failed"), Toast.LENGTH_LONG).show();
+                    }
+                });
+            } catch (Exception e) {
+                handler.post(() -> Toast.makeText(MainActivity.this, "Activation error: " + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }).start();
     }
 
     private void subscribeToPlan(String planId, String planName, String priceLabel) {
@@ -3949,6 +4116,19 @@ public class MainActivity extends Activity {
             polling = false;
             handler.postDelayed(() -> updateUI(), 500);
         } else {
+            // Require active subscription before enabling DataSaver
+            String plan = prefs().getString("subscription_plan", "").toLowerCase();
+            if (plan.isEmpty() || plan.equals("none") || plan.equals("basic") || plan.equals("free")) {
+                showAppDialog(
+                    "Subscription Required",
+                    "You need an active Premium, Professional, or Enterprise plan to use DataSaver. Would you like to subscribe now?",
+                    "Subscribe",
+                    () -> switchTab(2),
+                    "Cancel",
+                    null
+                );
+                return;
+            }
             // Usage permission is optional — app still works without it (just no app breakdown)
             if (!hasUsagePermission()) {
                 tvAppUsageEmpty.setText("Tap here to grant permission for app usage breakdown (optional)");

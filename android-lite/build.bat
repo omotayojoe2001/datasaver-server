@@ -11,6 +11,7 @@ set RES=%PROJECT%\res
 set GEN=%PROJECT%\gen
 set BIN=%PROJECT%\bin
 set OUT=%PROJECT%\out
+set BILLING_JAR=%PROJECT%\libs\billing-extracted\classes.jar
 
 echo === DataSaver APK Builder ===
 echo.
@@ -32,7 +33,7 @@ if errorlevel 1 (
 )
 
 echo [3/7] Compiling Java...
-javac -source 1.8 -target 1.8 -classpath "%PLATFORM%" -d "%BIN%\classes" "%SRC%\com\datasaver\MainActivity.java" "%SRC%\com\datasaver\DataSaverService.java" "%SRC%\com\datasaver\DataSaverVpnService.java" "%SRC%\com\datasaver\BootReceiver.java" "%SRC%\com\datasaver\NotificationReceiver.java" "%SRC%\com\datasaver\NotificationPollService.java" "%SRC%\com\datasaver\NotificationsActivity.java" "%GEN%\com\datasaver\R.java"
+javac -source 1.8 -target 1.8 -classpath "%PLATFORM%;%BILLING_JAR%" -d "%BIN%\classes" "%SRC%\com\datasaver\MainActivity.java" "%SRC%\com\datasaver\DataSaverService.java" "%SRC%\com\datasaver\DataSaverVpnService.java" "%SRC%\com\datasaver\BootReceiver.java" "%SRC%\com\datasaver\NotificationReceiver.java" "%SRC%\com\datasaver\NotificationPollService.java" "%SRC%\com\datasaver\NotificationsActivity.java" "%GEN%\com\datasaver\R.java"
 if errorlevel 1 (
     echo ERROR: javac failed
     exit /b 1
@@ -43,7 +44,7 @@ setlocal enabledelayedexpansion
 set CLASSFILES=
 for %%f in ("%BIN%\classes\com\datasaver\*.class") do set CLASSFILES=!CLASSFILES! "%%f"
 endlocal & set CLASSFILES=%CLASSFILES%
-call "%BUILD_TOOLS%\d8.bat" --release --output "%BIN%" --lib "%PLATFORM%" %CLASSFILES%
+call "%BUILD_TOOLS%\d8.bat" --release --output "%BIN%" --lib "%PLATFORM%" %CLASSFILES% "%BILLING_JAR%"
 if errorlevel 1 (
     echo ERROR: d8 failed
     exit /b 1

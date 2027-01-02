@@ -775,6 +775,51 @@ app.post('/api/subscribe', async (req, res) => {
   }
 });
 
+// POST /api/google-play/subscribe  { phone, plan, product_id, purchase_token, order_id }
+app.post('/api/google-play/subscribe', async (req, res) => {
+  const { phone, plan, product_id, purchase_token, order_id } = req.body;
+  if (!phone || !plan || !purchase_token) {
+    return res.status(400).json({ error: 'phone, plan, and purchase_token required' });
+  }
+  const pricing = await getSubscriptionPricing();
+  const cfg = pricing[plan];
+  if (!cfg) return res.status(400).json({ error: 'Invalid plan' });
+
+  try {
+    const { data: user } = await supabase.from('users').select('id').eq('phone', phone).single();
+    if (!user) return res.status(404).json({ error: 'User not found' });
+
+    const durationMs = cfg.duration * 24 * 60 * 60 * 1000;
+    const expiresAt = new Date(Date.now() + durationMs).toISOString();
+
+    await supabase.from('users').update({
+      subscription_plan: plan,
+      subscription_expires_at: expiresAt
+    }).eq('id', user.id);
+
+    await supabase.from('subscriptions').insert({
+      user_id: user.id,
+      plan,
+      amount: cfg.price,
+      status: 'active',
+      expires_at: expiresAt
+    });
+
+    try {
+      await supabase.from('notifications').insert({
+        title: 'Subscription Activated',
+        body: 'Your ' + plan.charAt(0).toUpperCase() + plan.slice(1) + ' plan is active via Google Play (' + (order_id || product_id || plan) + ')',
+        type: 'subscription',
+        target_phone: phone
+      });
+    } catch (nfe) {}
+
+    res.json({ success: true, plan, expires_at: expiresAt, message: 'Subscribed to ' + plan.charAt(0).toUpperCase() + plan.slice(1) + ' plan via Google Play' });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // GET /api/subscription/:phone
 app.get('/api/subscription/:phone', async (req, res) => {
   try {
